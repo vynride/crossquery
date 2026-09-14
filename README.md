@@ -1,4 +1,4 @@
-# Cross-Database Query Engine
+# CrossQuery
 
 Natural-language querying across heterogeneous stores. The LLM compiles a plain-English
 question into a validated, read-only, structured execution plan; a deterministic engine
