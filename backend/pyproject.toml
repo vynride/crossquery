@@ -1,0 +1,27 @@
+[project]
+name = "cqe-backend"
+version = "0.1.0"
+description = "Cross-database query engine backend"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlalchemy>=2.0",
+    "psycopg[binary]",
+    "pymongo",
+    "pydantic>=2",
+    "pydantic-settings",
+    "openai",
+    "httpx",
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
