@@ -260,6 +260,10 @@ class CatalogStore:
             session.merge(run)
             session.commit()
 
+    def get_run(self, run_id: str) -> Run | None:
+        with self.session() as session:
+            return session.get(Run, run_id)
+
     def list_runs(self, limit: int = 50) -> list[Run]:
         with self.session() as session:
             return list(

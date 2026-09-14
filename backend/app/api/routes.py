@@ -10,9 +10,10 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.connectors.registry import build_connector
+from app.connectors.registry import build_connector, load_connectors
 from app.evaluation.harness import EvaluationHarness, load_suite
 from app.models.catalog import DataSourceInfo
+from app.models.plan import Plan
 
 _QUERIES_PATH = Path(__file__).resolve().parents[3] / "dataset" / "generated" / "queries.json"
 
@@ -27,6 +28,10 @@ class ConnectionIn(BaseModel):
 
 class QueryIn(BaseModel):
     question: str
+
+
+class ExplainIn(BaseModel):
+    plan: dict[str, Any]
 
 
 def _store(request: Request):
@@ -113,9 +118,54 @@ def submit_query(request: Request, body: QueryIn) -> dict[str, str]:
 @router.get("/query/{run_id}")
 def get_query(request: Request, run_id: str) -> dict[str, Any]:
     run = _runs(request).get(run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    return run.model_dump()
+    if run:
+        return run.model_dump()
+    persisted = _store(request).get_run(run_id)
+    if persisted:
+        return {
+            "id": persisted.id,
+            "question": persisted.question,
+            "status": persisted.status,
+            "plan": persisted.plan_json,
+            "validation_error": None,
+            "traces": [],
+            "result": None,
+            "metrics": {
+                "planning_ms": persisted.planning_ms,
+                "execution_ms": persisted.execution_ms,
+                "subquery_count": persisted.subquery_count,
+                "total_rows": persisted.total_rows,
+                "retries": 0,
+                "valid": persisted.status == "done",
+            },
+            "error": persisted.error,
+        }
+    raise HTTPException(status_code=404, detail="Run not found")
+
+
+@router.post("/plan/explain")
+def explain_plan(request: Request, body: ExplainIn) -> dict[str, Any]:
+    plan = Plan.model_validate(body.plan)
+    connectors = load_connectors(_store(request))
+    steps = []
+    for step in plan.steps:
+        if step.depends_on:
+            native = f"-- engine-side transform over {', '.join(step.depends_on)}"
+        else:
+            connector = connectors.get(step.store)
+            native = connector.explain(step) if connector else "-- store unavailable"
+        steps.append(
+            {"id": step.id, "produces": step.produces, "native_query": native}
+        )
+    joins = [
+        {
+            "id": f"join:{join.produces}",
+            "produces": join.produces,
+            "native_query": f"hash join {join.left} = {join.right} ({join.type})",
+        }
+        for join in plan.joins
+    ]
+    return {"steps": steps, "joins": joins}
 
 
 @router.get("/query/{run_id}/stream")
