@@ -49,6 +49,18 @@ plus boolean `and` / `or` / `not`.
 Cross-store `join` and `lookup` are executed by the engine in Python (fetch per store, hash-join on
 declared keys), never pushed to a store.
 
+**Execution order.** Steps and joins form one DAG. The engine topologically orders every node by
+its inputs (a step's `depends_on`, a join's left/right aliases), so a step may depend on a join's
+output (e.g. aggregate a joined result, then filter it — the HAVING pattern). The result root is
+the one `produces` alias no join or step consumes.
+
+**Join keys.** When a join's two key columns share a name, the merged row exposes that column once,
+unqualified, so later steps and joins can reference it unambiguously. Non-key columns stay
+qualified by their source alias.
+
+**Normalization.** Before validation the planner maps `depends_on` entries that reference a step
+`id` onto that step's `produces` alias, since the intent is unambiguous.
+
 ## 4. `plan.v1` schema
 
 Versioned Pydantic model, shared with the frontend (generated TS types).
@@ -150,7 +162,9 @@ before execution.
 3. Every operator is in the target connector's `capabilities()`.
 4. Read-only only (no write/DDL operators).
 5. Join keys exist and have compatible types.
-6. Join keys have overlapping sampled values (entity-resolution sanity check).
+6. Join keys have overlapping sampled values (enforced only when both samples have ≥ 20 values,
+   since small samples miss the intersection by chance).
+7. Every `produces` alias contributes to the final result — no disconnected step or join.
 
 ## 9. API contract (FastAPI)
 

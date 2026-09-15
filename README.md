@@ -122,6 +122,13 @@ cd frontend && npm run lint
 cd frontend && npm run build
 ```
 
+## Evaluation result
+
+The 22-query ground-truth suite scores **plan validity 1.00, mean result score 1.00 (22/22
+perfect)**, averaging ~4.5 s planning and ~150 ms execution per query. Planning is stochastic
+(the endpoint forces the default temperature), so repeated runs may occasionally need one
+self-correction.
+
 ## Notes
 
 - The Docker data-root on this machine is on an NTFS/fuseblk volume, which cannot
