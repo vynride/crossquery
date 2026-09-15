@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
@@ -18,10 +19,8 @@ export function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-hairline-soft bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-        <Link href="/" className="flex items-baseline gap-2.5">
-          <span className="font-display text-2xl leading-none text-ink">
-            CrossQuery
-          </span>
+        <Link href="/" className="flex items-center gap-2.5">
+          <Logo />
           <span className="hidden text-[11px] font-semibold uppercase tracking-[1px] text-stone sm:inline">
             natural-language federation
           </span>

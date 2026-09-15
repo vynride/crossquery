@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Inter, JetBrains_Mono } from "next/font/google";
 
+import { LogoMark } from "@/components/logo";
 import { Nav } from "@/components/nav";
 
 import "./globals.css";
@@ -35,7 +36,12 @@ export default function RootLayout({
           <div className="sunset-stripe h-1 w-full" />
           <div className="bg-cream">
             <div className="mx-auto flex max-w-6xl flex-col gap-1 px-6 py-8 text-sm text-steel sm:flex-row sm:items-center sm:justify-between">
-              <span className="font-display text-lg text-ink">CrossQuery</span>
+              <span className="flex items-center gap-2">
+                <LogoMark className="h-5 w-5" />
+                <span className="font-display text-lg text-ink">
+                  CrossQuery
+                </span>
+              </span>
               <span>
                 Read-only federation across PostgreSQL and MongoDB. Plans are
                 validated before execution.
