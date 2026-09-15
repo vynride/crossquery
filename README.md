@@ -35,7 +35,7 @@ backend/    FastAPI service: connectors, catalog, planner, validator, executor, 
 frontend/   Next.js dashboard (App Router, Tailwind v4, React Flow, Monaco, Recharts)
 infra/      Docker Compose for the stores
 dataset/    Synthetic dataset generator + ground-truth query suite
-docs/       plan-spec.md (the design record)
+docs/       plan-spec.md (design record) · architecture.md (full internals, no prior knowledge assumed)
 DESIGN.md   UI design tokens (Mistral-inspired; source of truth for the frontend)
 ```
 
