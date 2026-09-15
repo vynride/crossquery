@@ -111,7 +111,7 @@ class PostgresConnector(BaseConnector):
         quote = self.engine.dialect.identifier_preparer.quote
         sql = (
             f"SELECT DISTINCT {quote(column)} FROM {quote(table)} "
-            f"WHERE {quote(column)} IS NOT NULL LIMIT 5"
+            f"WHERE {quote(column)} IS NOT NULL LIMIT 100"
         )
         try:
             rows = conn.exec_driver_sql(sql).fetchall()

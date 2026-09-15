@@ -91,3 +91,55 @@ class Plan(BaseModel):
     steps: list[Step] = Field(default_factory=list)
     joins: list[Join] = Field(default_factory=list)
     fusion: Fusion = Field(default_factory=Fusion)
+
+
+def split_ref(ref: str) -> tuple[str, str]:
+    alias, _, column = ref.rpartition(".")
+    return alias, column
+
+
+def produced_aliases(plan: Plan) -> set[str]:
+    return {step.produces for step in plan.steps} | {join.produces for join in plan.joins}
+
+
+def final_alias(plan: Plan) -> str | None:
+    """The alias that is produced but never consumed by a join — the result root."""
+    if not plan.steps and not plan.joins:
+        return None
+    if not plan.joins:
+        return plan.steps[-1].produces
+    consumed: set[str] = set()
+    for join in plan.joins:
+        consumed.add(split_ref(join.left)[0])
+        consumed.add(split_ref(join.right)[0])
+    for step in plan.steps:
+        consumed.update(step.depends_on)
+    sinks = produced_aliases(plan) - consumed
+    if len(sinks) == 1:
+        return next(iter(sinks))
+    if plan.joins:
+        return plan.joins[-1].produces
+    return plan.steps[-1].produces
+
+
+def contributing_aliases(plan: Plan) -> set[str]:
+    """Every alias that feeds the final result, following joins and step inputs."""
+    root = final_alias(plan)
+    if root is None:
+        return set()
+    joins = {join.produces: join for join in plan.joins}
+    steps = {step.produces: step for step in plan.steps}
+    seen: set[str] = set()
+    stack = [root]
+    while stack:
+        alias = stack.pop()
+        if alias in seen:
+            continue
+        seen.add(alias)
+        if alias in joins:
+            join = joins[alias]
+            stack.append(split_ref(join.left)[0])
+            stack.append(split_ref(join.right)[0])
+        if alias in steps:
+            stack.extend(steps[alias].depends_on)
+    return seen

@@ -74,7 +74,7 @@ class MongoConnector(BaseConnector):
     def introspect(self) -> CatalogFragment:
         entities: list[EntityInfo] = []
         for name in self.db.list_collection_names():
-            samples = list(self.db[name].find({}).limit(25))
+            samples = list(self.db[name].find({}).limit(200))
             fields: dict[str, str] = {}
             values: dict[str, list[Any]] = {}
             for doc in samples:
@@ -82,7 +82,7 @@ class MongoConnector(BaseConnector):
                     if key == "_id":
                         continue
                     fields.setdefault(key, _py_type(value))
-                    if value is not None and len(values.get(key, [])) < 5:
+                    if value is not None and len(values.get(key, [])) < 100:
                         values.setdefault(key, []).append(_json_safe(value))
             attributes = [
                 AttributeInfo(

@@ -5,18 +5,43 @@ from typing import Any
 from app.catalog.introspect import type_group, value_overlap
 from app.connectors.base import BaseConnector
 from app.models.catalog import CatalogFragment
-from app.models.plan import Plan, Step
+from app.models.plan import (
+    Join,
+    Plan,
+    Step,
+    contributing_aliases,
+    produced_aliases,
+    split_ref,
+)
 
 
 class ValidationError(RuntimeError):
     pass
 
 
-def _split(ref: str) -> tuple[str, str]:
-    alias, _, column = ref.rpartition(".")
+def _split_checked(ref: str) -> tuple[str, str]:
+    alias, column = split_ref(ref)
     if not alias or not column:
         raise ValidationError(f"Invalid column reference: {ref!r}")
     return alias, column
+
+
+def topological_order(deps: dict[str, list[str]]) -> list[str]:
+    """Order nodes so every dependency precedes its dependents."""
+    pending = {node: list(children) for node, children in deps.items()}
+    done: set[str] = set()
+    order: list[str] = []
+    while pending:
+        progressed = False
+        for node, children in list(pending.items()):
+            if all(child in done for child in children):
+                order.append(node)
+                done.add(node)
+                del pending[node]
+                progressed = True
+        if not progressed:
+            raise ValidationError(f"Cyclic or unknown dependency among: {sorted(pending)}")
+    return order
 
 
 class Validator:
@@ -39,33 +64,39 @@ class Validator:
         if not plan.steps:
             raise ValidationError("Plan has no steps")
 
+        all_aliases = sorted(produced_aliases(plan))
+        nodes: dict[str, tuple[str, Any]] = {}
+        deps: dict[str, list[str]] = {}
+        for step in plan.steps:
+            nodes[step.produces] = ("step", step)
+            deps[step.produces] = list(step.depends_on)
+        for join in plan.joins:
+            nodes[join.produces] = ("join", join)
+            deps[join.produces] = [_split_checked(join.left)[0], _split_checked(join.right)[0]]
+
         alias_schema: dict[str, set[str]] = {}
         alias_source: dict[str, tuple[str, str]] = {}
+        for alias in topological_order(deps):
+            kind, node = nodes[alias]
+            if kind == "step":
+                self._validate_step(node, alias_schema, alias_source, all_aliases)
+            else:
+                self._validate_join(node, alias_schema, alias_source)
 
-        for step in self._topological(plan):
-            self._validate_step(step, alias_schema, alias_source)
-
-        for join in plan.joins:
-            left_alias, left_col = _split(join.left)
-            right_alias, right_col = _split(join.right)
-            if left_alias not in alias_schema:
-                raise ValidationError(f"Join left alias {left_alias!r} is not produced by any step")
-            if right_alias not in alias_schema:
-                raise ValidationError(f"Join right alias {right_alias!r} is not produced by any step")
-            if not self._has_column(alias_schema[left_alias], left_col):
-                raise ValidationError(f"Join left column {left_col!r} not in {left_alias!r}")
-            if not self._has_column(alias_schema[right_alias], right_col):
-                raise ValidationError(f"Join right column {right_col!r} not in {right_alias!r}")
-            self._check_join_keys(alias_source, left_alias, left_col, right_alias, right_col)
-            alias_schema[join.produces] = self._qualify_schema(
-                left_alias, alias_schema[left_alias]
-            ) | self._qualify_schema(right_alias, alias_schema[right_alias])
+        missing = produced_aliases(plan) - contributing_aliases(plan)
+        if missing:
+            raise ValidationError(
+                f"These outputs are not part of the final result: {sorted(missing)}. "
+                "Chain joins through their `produces` aliases so every source contributes "
+                "to the answer (a later join must use an earlier join's `produces` alias)."
+            )
 
     def _validate_step(
         self,
         step: Step,
         alias_schema: dict[str, set[str]],
         alias_source: dict[str, tuple[str, str]],
+        all_aliases: list[str],
     ) -> None:
         connector = self.connectors.get(step.store)
         if connector is None:
@@ -77,12 +108,26 @@ class Validator:
             schema: set[str] = set()
             for dep in step.depends_on:
                 if dep not in alias_schema:
-                    raise ValidationError(f"Step {step.id!r} depends on unknown alias {dep!r}")
+                    raise ValidationError(
+                        f"Step {step.id!r} depends_on {dep!r}, which is not the `produces` "
+                        "alias of any upstream step or join. depends_on must list `produces` "
+                        f"aliases, not step ids. Known aliases: {all_aliases}."
+                    )
                 schema |= alias_schema[dep]
             missing = [ref for ref in self._refs(step) if not self._has_column(schema, ref)]
             if missing:
-                raise ValidationError(f"Step {step.id!r} references unknown columns: {missing}")
-            alias_schema[step.produces] = set(step.select) if step.select else schema
+                raise ValidationError(
+                    f"Step {step.id!r} references unknown columns: {missing}"
+                )
+            if step.op in ("aggregate", "group_by"):
+                out_schema = set(step.params.group_by) | {
+                    agg.alias for agg in step.params.aggregations
+                }
+            elif step.select:
+                out_schema = set(step.select)
+            else:
+                out_schema = schema
+            alias_schema[step.produces] = out_schema
             return
 
         attrs = self.entities.get(step.store, {}).get(step.entity)
@@ -102,6 +147,32 @@ class Validator:
             schema = attr_names
         alias_schema[step.produces] = schema
         alias_source[step.produces] = (step.store, step.entity)
+
+    def _validate_join(
+        self,
+        join: Join,
+        alias_schema: dict[str, set[str]],
+        alias_source: dict[str, tuple[str, str]],
+    ) -> None:
+        left_alias, left_col = _split_checked(join.left)
+        right_alias, right_col = _split_checked(join.right)
+        for alias, column, side in (
+            (left_alias, left_col, "left"),
+            (right_alias, right_col, "right"),
+        ):
+            if alias not in alias_schema:
+                raise ValidationError(
+                    f"Join {side} alias {alias!r} is not produced by any step or join"
+                )
+            if not self._has_column(alias_schema[alias], column):
+                raise ValidationError(f"Join {side} column {column!r} not in {alias!r}")
+        self._check_join_keys(alias_source, left_alias, left_col, right_alias, right_col)
+        schema = self._qualify_schema(
+            left_alias, alias_schema[left_alias]
+        ) | self._qualify_schema(right_alias, alias_schema[right_alias])
+        if left_col == right_col:
+            schema = {c for c in schema if not c.endswith("." + left_col)} | {left_col}
+        alias_schema[join.produces] = schema
 
     def _check_join_keys(
         self,
@@ -124,7 +195,9 @@ class Validator:
                 f"Join key type mismatch: {left_alias}.{left_col} "
                 f"({left_attr.data_type}) vs {right_alias}.{right_col} ({right_attr.data_type})"
             )
-        if left_attr.sample_values and right_attr.sample_values:
+        # Only enforce value overlap when both samples are large enough to be
+        # meaningful; small samples can miss the intersection by chance.
+        if min(len(left_attr.sample_values), len(right_attr.sample_values)) >= 20:
             overlap = value_overlap(left_attr.sample_values, right_attr.sample_values)
             if overlap == 0.0:
                 raise ValidationError(
@@ -149,19 +222,3 @@ class Validator:
         refs += [agg.column for agg in step.params.aggregations if agg.column]
         refs += list(step.select)
         return [ref.split(".")[-1] for ref in refs]
-
-    def _topological(self, plan: Plan) -> list[Step]:
-        pending = {step.id: step for step in plan.steps}
-        done: set[str] = set()
-        ordered: list[Step] = []
-        while pending:
-            progressed = False
-            for step_id, step in list(pending.items()):
-                if all(dep in done or dep not in pending for dep in step.depends_on):
-                    ordered.append(step)
-                    done.add(step_id)
-                    del pending[step_id]
-                    progressed = True
-            if not progressed:
-                raise ValidationError("Cyclic or dangling dependency in plan steps")
-        return ordered

@@ -38,13 +38,18 @@ class LLMClient:
             )
         return self._client
 
+    def _sampling(self, temperature: float | None) -> dict[str, Any]:
+        # Some reasoning models only accept the default temperature; only send it
+        # when explicitly requested.
+        return {} if temperature is None else {"temperature": temperature}
+
     def structured(
         self,
         system: str,
         user: str,
         schema: dict[str, Any],
         name: str = "plan",
-        temperature: float = 0.0,
+        temperature: float | None = None,
     ) -> dict[str, Any]:
         messages = [
             {"role": "system", "content": system},
@@ -54,11 +59,11 @@ class LLMClient:
             response = self.client.chat.completions.create(
                 model=self.settings.llm_model,
                 messages=messages,
-                temperature=temperature,
                 response_format={
                     "type": "json_schema",
                     "json_schema": {"name": name, "schema": schema, "strict": False},
                 },
+                **self._sampling(temperature),
             )
         except Exception:  # noqa: BLE001
             response = self.client.chat.completions.create(
@@ -71,8 +76,8 @@ class LLMClient:
                         f"Schema: {json.dumps(schema)}",
                     }
                 ],
-                temperature=temperature,
                 response_format={"type": "json_object"},
+                **self._sampling(temperature),
             )
         content = response.choices[0].message.content or "{}"
         try:
@@ -80,13 +85,13 @@ class LLMClient:
         except json.JSONDecodeError as exc:
             raise LLMError(f"LLM returned invalid JSON: {content[:500]}") from exc
 
-    def text(self, system: str, user: str, temperature: float = 0.2) -> str:
+    def text(self, system: str, user: str, temperature: float | None = None) -> str:
         response = self.client.chat.completions.create(
             model=self.settings.llm_model,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            temperature=temperature,
+            **self._sampling(temperature),
         )
         return response.choices[0].message.content or ""
