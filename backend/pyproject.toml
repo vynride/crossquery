@@ -14,6 +14,14 @@ dependencies = [
     "openai",
     "httpx",
     "python-dotenv",
+    "python-multipart>=0.0.32",
+    "pillow>=13.0.0",
+    "pypdf>=6.21.2",
+    "pypdfium2>=5.14.0",
+    "pgvector>=0.5.1",
+    "minio>=7.2.20",
+    "redis>=8.1.0",
+    "rq>=2.12.0",
 ]
 
 [dependency-groups]
@@ -30,3 +38,21 @@ target-version = "py312"
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+
+[project.optional-dependencies]
+multimodal = [
+    "sentence-transformers>=3,<6",
+    "transformers>=4.45,<5",
+    "torch>=2.6,<3",
+    "faster-whisper>=1.1,<2",
+    "rapidocr-onnxruntime>=1.4,<2",
+    "av>=14,<16",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
