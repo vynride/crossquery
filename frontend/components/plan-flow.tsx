@@ -136,7 +136,7 @@ export function PlanFlow({
       place(join.produces, {
         label: `join:${join.produces}`,
         store: "engine",
-        detail: `${join.type} join`,
+        detail: `${join.type ?? (join.op === "lookup" ? "left" : "inner")} ${join.op ?? "join"}`,
         status: trace?.status ?? statusByAlias[join.produces] ?? "pending",
         kind: "join",
       });
@@ -145,7 +145,7 @@ export function PlanFlow({
           id: `${source}->${join.produces}`,
           source,
           target: join.produces,
-          label: join.type,
+          label: join.type ?? (join.op === "lookup" ? "left" : "inner"),
         });
       }
     }

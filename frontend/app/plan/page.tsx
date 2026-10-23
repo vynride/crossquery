@@ -167,7 +167,7 @@ function PlanView() {
             <Card key={join.produces}>
               <CardHeader>
                 <CardTitle className="font-mono text-sm">
-                  join:{join.produces} · {join.type}
+                  {join.op ?? "join"}:{join.produces} · {join.type ?? (join.op === "lookup" ? "left" : "inner")}
                 </CardTitle>
                 <CardDescription>
                   {join.left} = {join.right}

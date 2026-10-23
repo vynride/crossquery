@@ -182,7 +182,7 @@ export default function AskPage() {
                 {result.summary}
               </p>
             )}
-            <DataTable columns={result.columns} rows={result.rows} />
+              <DataTable columns={result.columns} rows={result.rows} columnSources={result.column_sources} />
           </CardContent>
         </Card>
       )}

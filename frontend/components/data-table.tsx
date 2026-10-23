@@ -11,9 +11,11 @@ function renderCell(value: unknown) {
 export function DataTable({
   columns,
   rows,
+  columnSources = {},
 }: {
   columns: string[];
   rows: Record<string, unknown>[];
+  columnSources?: Record<string, string[]>;
 }) {
   if (!columns.length) {
     return <p className="text-sm text-steel">No columns returned.</p>;
@@ -43,9 +45,12 @@ export function DataTable({
                 <td
                   key={column}
                   className="max-w-xs truncate border-b border-hairline-soft px-3 py-2 text-charcoal"
-                  title={String(row[column] ?? "")}
+                  title={`${String(row[column] ?? "")} — Source: ${(columnSources[column] ?? []).join(", ") || "unknown"}`}
                 >
-                  {renderCell(row[column])}
+                  <span>{renderCell(row[column])}</span>
+                  {columnSources[column]?.length ? (
+                    <span className="ml-2 text-[10px] text-stone">{columnSources[column].join(", ")}</span>
+                  ) : null}
                 </td>
               ))}
             </tr>

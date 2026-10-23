@@ -24,7 +24,8 @@ export type PlanStep = {
 export type PlanJoin = {
   left: string;
   right: string;
-  type: "inner" | "left";
+  type: "inner" | "left" | null;
+  op?: "join" | "lookup";
   produces: string;
 };
 
@@ -70,6 +71,7 @@ export type FusionResult = {
   sources: string[];
   final_alias: string;
   columns: string[];
+  column_sources: Record<string, string[]>;
   rows: Record<string, unknown>[];
   row_count: number;
   attribution: boolean;
