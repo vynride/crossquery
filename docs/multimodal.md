@@ -3,8 +3,8 @@
 CrossQuery connects to an **existing MinIO or S3-compatible bucket**, discovers supported media,
 and indexes that content for semantic retrieval. The object store remains the source of truth.
 The application reads objects; discovery, reindexing and disconnecting never create or delete
-bucket objects. The media index, cached bytes and connection configuration are stored locally
-(or in the configured PostgreSQL/pgvector database).
+bucket objects. Source configuration, asset/index state and vectors persist in SQLite or the configured
+PostgreSQL/pgvector database. Retrieved object bytes and model downloads are cached locally.
 
 ## Connect a source
 
@@ -154,7 +154,8 @@ Connected object stores feed that catalog automatically. The connector exposes c
 asset IDs, excerpts, source URIs, content links and timestamps/pages. Normal validated joins
 combine those rows with PostgreSQL/MongoDB records; the fused answer includes a `media` evidence
 list. The Ask screen renders that evidence, the Plan screen shows retrieval steps, and run results
-persist across restarts. When sources are connected, federated media retrieval uses their evidence.
+persist across restarts. Federated media retrieval always uses connected-store evidence; disconnecting all sources leaves
+no media results through that connector.
 
 ## Index/queue configuration
 
@@ -182,6 +183,26 @@ Use the same environment/index database for the API and worker. PostgreSQL enabl
 performs exact cosine ordering; SQLite does exact cosine ranking in Python. Approximate indexes
 and large-library optimization remain future work. MinIO is built from a pinned upstream source
 release because the old public container images are unavailable.
+
+## Current contract and recorded verification
+
+The dashboard's Connections tab combines PostgreSQL/MongoDB registration (`/connections`) with
+MinIO source registration (`/multimodal/sources`). Source credentials persist in the media repository;
+the query catalog uses the virtual `media:library/assets` interface. The API reports
+`storage=object_stores` when sources are registered and `cache_storage=local` for cached object bytes.
+Changing `MULTIMODAL_STORAGE` is unnecessary for dashboard source connections; that setting applies
+to the older compatibility ingestion adapter.
+
+An indexing job's states are `queued`, `indexing`, `ready` and `failed`. A source's discovery state
+is separately `connected`, `syncing` or `failed`; completed discovery does not imply every queued
+object has finished inference. The API permits sync intervals from 10 to 86,400 seconds, with 60
+as the default. `source_id` in search is optional: omit it to query all connected sources, or use
+an actual ID returned by `/multimodal/sources`.
+
+The last implementation gate on **2026-10-23** passed **50 backend tests without skips** and
+**6 browser tests**, plus frontend lint, TypeScript and production build. This is separate from
+the earlier 22-question structured-query benchmark; media correctness/quality requires labeled
+retrieval cases through `/multimodal/evaluation`.
 
 ## Verification
 

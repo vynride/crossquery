@@ -1,140 +1,238 @@
 # CrossQuery
 
-Natural-language querying across heterogeneous stores. An LLM compiles a
-plain-English question into a validated, read-only execution plan; a
-deterministic engine runs it across the connected databases and fuses the
-results into one source-attributed answer.
+Ask a plain-English question across PostgreSQL, MongoDB and media stored in connected MinIO/S3
+buckets. CrossQuery generates a validated, read-only plan, executes database queries and semantic
+retrieval, and returns an answer with source attribution, tables and supporting media.
 
-> **Current scope:** PostgreSQL + MongoDB federation and local multimodal retrieval over images,
-> audio, video and documents discovered from connected MinIO/S3 buckets. PostgreSQL/pgvector
-> and Redis adapters are available.
-> See [multimodal setup and API](docs/multimodal.md) for local inference and indexing.
-> Oracle, semantic schema linking and production security remain future work.
+**Current workflow:** connect an existing object store in **Connections**. CrossQuery discovers
+its images, audio, videos and documents, then keeps their search index synchronized automatically.
+The bucket remains the source of truth. Discovery, reindexing and disconnecting preserve its objects.
+
+## Features
+
+- PostgreSQL and MongoDB introspection, unified catalog and heuristic candidate join links.
+- LLM planning with structured output, plan validation and up to two correction retries.
+- Engine-side joins/lookups and post-join filters, grouping, aggregation and ordering.
+- MinIO/S3 connections with bucket/prefix discovery, browsing and automatic incremental sync.
+- Local CLIP image/video-frame search, sentence embeddings, Whisper transcription and document OCR.
+- Text or reference-image retrieval with source, modality and entity filters.
+- Claim-linked evidence, source links, page numbers, timestamps and audio/video playback.
+- Live SSE progress, plan visualization, native query explanations and persisted run reports.
+- Structured-query evaluation and multimodal precision@k, recall@k and reciprocal-rank metrics.
+
+The application is currently single-user and English-focused. Oracle, semantic schema linking,
+cost-based optimization and production security remain future work. Embeddings are implemented
+for media retrieval; schema linking still uses deterministic heuristics.
 
 ## How it works
 
-1. **Catalog** — connectors introspect each store and build a unified catalog
-   (entities, attributes, sampled values). Deterministic heuristics propose
-   candidate cross-store join keys.
-2. **Plan** — the LLM receives the whole catalog and the question, and emits a
-   `plan.v1` JSON document: a normalized relational-algebra operator tree, not
-   native queries.
-3. **Validate** — the plan is checked against the catalog (entities, columns,
-   types, capabilities, read-only safety, join-key overlap). On failure the LLM
-   self-corrects (max 2 retries).
-4. **Execute** — connectors compile each store-local step into native SQL or
-   Mongo syntax; the engine performs cross-store hash joins in Python.
-5. **Fuse** — rows are compiled into an attributed report with an optional
-   short LLM-written summary.
+1. **Connect and discover.** Register PostgreSQL/MongoDB sources or an existing MinIO bucket in
+   Connections. Bucket discovery queues supported objects for indexing.
+2. **Index media.** A local worker extracts document text, OCR, speech transcripts and video
+   frames. CPU models embed that evidence; vectors and source references persist in the index.
+3. **Plan and validate.** The LLM receives the catalog and emits `plan.v1`, including
+   `semantic_search` steps when media is needed. Validation checks references, capabilities and joins.
+4. **Execute.** Connectors query each source; the deterministic engine runs the DAG and joins rows
+   with media references, including claim-number matches.
+5. **Present.** The dashboard displays tables, an optional grounded summary and attributed media.
+   Direct multimodal search works without an LLM key; natural-language planning requires one.
 
-The LLM never touches the databases directly.
+Local files are a cache for source objects and models. The default index uses SQLite; PostgreSQL
+with pgvector and Redis/RQ indexing are available through configuration.
 
-## Repository layout
+## Local setup
 
-```
-backend/    FastAPI service: connectors, catalog, planner, validator, executor, API, tests
-frontend/   Next.js dashboard (App Router, Tailwind v4, React Flow, Monaco, Recharts)
-infra/      Docker Compose for the stores
-dataset/    Synthetic dataset generator + ground-truth query suite
-docs/       plan-spec.md (design record) · architecture.md (full internals, no prior knowledge assumed)
-DESIGN.md   UI design tokens (Mistral-inspired; source of truth for the frontend)
-```
+Run the following commands from the repository root, using separate terminals for the API and UI.
+Prerequisites: Docker/Compose, Python 3.12+ and [uv](https://docs.astral.sh/uv/), Node.js 20+,
+FFmpeg and ffprobe. CPU inference has been verified with Python 3.13.
 
-## Prerequisites
-
-- Docker + Docker Compose
-- Python 3.12+ and [uv](https://docs.astral.sh/uv/)
-- Node.js 20+ and npm
-- FFmpeg + ffprobe for audio/video extraction
-
-## Quick start
-
-1. **Configure.** Copy the environment template and add your LLM key:
+1. **Configure the application.**
 
    ```bash
    cp .env.example .env
-   # edit .env and set OPENAI_API_KEY (plus OPENAI_BASE_URL / LLM_MODEL if needed)
    ```
 
-2. **Start the stores** (PostgreSQL on 55432, MongoDB on 27018):
+   Set `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `LLM_MODEL` for Ask and structured evaluation.
+   Direct media discovery, indexing and search use local models and do not require that key.
+
+2. **Start the local stores.**
 
    ```bash
-   docker compose -f infra/docker-compose.yml up -d
+   docker compose -f infra/docker-compose.yml --profile multimodal up -d --build
    ```
 
-3. **Generate the dataset** (seeds both stores and writes ground truth):
+   The first MinIO build compiles a pinned community source release. The profile starts MinIO,
+   pgvector and Redis alongside the original PostgreSQL/MongoDB stores; using pgvector/Redis in
+   the app is optional.
+
+3. **Install the backend and seed the structured demo.**
 
    ```bash
-   cd backend && uv sync --extra multimodal && uv run --extra multimodal python ../dataset/generate.py --seed 7
+   uv sync --project backend --python 3.13 --extra multimodal
+   uv run --project backend --extra multimodal python dataset/generate.py --seed 7
    ```
 
-4. **Run the backend** (port 8000):
+   The generator recreates the synthetic insurance tables/collections and writes the 22-query
+   ground-truth suite under ignored `dataset/generated/`.
+
+4. **Start the API on port 8000.**
 
    ```bash
-   cd backend && uv run --extra multimodal uvicorn app.main:app --reload
+   uv run --project backend --extra multimodal uvicorn app.main:app \
+     --app-dir backend --reload --reload-dir backend --port 8000
    ```
 
-   On first start the catalog is introspected automatically. You can also
-   refresh it from the Catalog screen or `POST /catalog/refresh`.
-
-5. **Run the frontend** (port 3001):
+5. **Start the dashboard on port 3001.**
 
    ```bash
-   cd frontend && npm install && npm run dev -- --port 3001
+   npm --prefix frontend ci
+   npm --prefix frontend run dev -- --port 3001
    ```
 
-   Open http://localhost:3001.
+6. **Connect your existing bucket.** Open [Connections](http://localhost:3001/connections), select
+   **MinIO · multimodal object store**, and supply its endpoint, existing bucket, read credentials,
+   optional prefix and TLS setting. Discovery starts immediately; automatic sync defaults to 60 seconds.
+   Browse objects and track indexing in [Multimodal → Sources & evidence](http://localhost:3001/multimodal).
 
-## Try it
+Models download on first use to ignored `data/models/` and run locally on CPU. The default is two
+CPU threads and one local indexing worker. New, modified and removed objects update the index;
+failed or incomplete scans never prune existing evidence. Object-store credentials are redacted from
+listing responses. Disconnecting removes the source's index records and preserves bucket contents.
 
-Ask, for example:
+### Optional local media demo
 
-> Compile the case file for claim CL-2024-00001: the claim, its policyholder
-> email, and adjuster notes.
+With the API and local MinIO running, seed the datastore and connect it using a read-only demo account:
 
-The **Ask** screen streams live step status; **Plan** shows the React Flow graph,
-the generated SQL/Mongo per step, and the raw `plan.v1` JSON; **Catalog** shows
-the unified schema and candidate links; **Evaluation** runs the ground-truth
-suite and charts correctness and latency.
+```bash
+PYTHONPATH=backend uv run --project backend --extra multimodal python dataset/generate_media.py \
+  --include-audio --connect
+```
 
-## API
+The seeder writes directly to local MinIO independently of the application. It creates these five
+objects under `crossquery-media/crossquery-demo/`:
+
+| Relative object key | Content |
+|---|---|
+| `claims/CL-2024-00001/accident-report.txt` | Synthetic collision report |
+| `claims/CL-2024-00001/collision-illustration.png` | Generated blue-car collision illustration |
+| `claims/CL-2024-00001/scanned-statement.pdf` | Scanned synthetic insurance statement |
+| `claims/CL-2024-00001/blue-car-scene.webm` | Three-second synthetic video |
+| `reference/jfk-public-speech.wav` | Public speech reference for transcription/retrieval |
+
+The first four are linked to claim `CL-2024-00001`; the speech is a separate reference. These are
+labeled demonstration fixtures, rather than actual claim evidence. Search for “blue car collision”
+or filter by that claim number once indexing is ready.
+
+### Services and ports
+
+| Service | Local address |
+|---|---|
+| Dashboard | http://localhost:3001 |
+| API / interactive API documentation | http://localhost:8000 / http://localhost:8000/docs |
+| PostgreSQL insurance + catalog | `localhost:55432` |
+| MongoDB insurance | `localhost:27018` |
+| MinIO object API / console | `localhost:59000` / http://localhost:59001 |
+| Optional media PostgreSQL/pgvector | `localhost:55433` |
+| Optional indexing Redis | `localhost:56379` |
+
+See [the multimodal guide](docs/multimodal.md#indexqueue-configuration) for pgvector/Redis settings
+and the separate RQ worker command. Saved source connections resume synchronization on API startup.
+
+## Dashboard
+
+| Screen | Purpose |
+|---|---|
+| **Ask** | Submit a question, follow SSE execution and view the attributed answer with supporting media |
+| **Multimodal** | Search connected evidence, select a source, browse bucket objects and inspect/sync indexing |
+| **Plan** | React Flow DAG, SQL/Mongo/semantic explanations and raw plan JSON |
+| **Catalog** | Database schema, the virtual `media:library/assets` source and candidate links |
+| **Connections** | Add/test/remove PostgreSQL or MongoDB connections; connect/test/disconnect MinIO buckets |
+| **Evaluation** | Structured-query suite, correctness/latency charts and run history |
+
+Try asking: “Compile the case file for claim CL-2024-00001, including its policyholder email,
+adjuster notes and associated media.” Direct media search is available on the Multimodal page.
+
+## API overview
+
+The Connections screen combines structured-source endpoints with the multimodal source API.
+FastAPI's complete interactive contract is available at [localhost:8000/docs](http://localhost:8000/docs).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | liveness |
-| GET/POST | `/connections` | list / add data sources |
-| POST | `/connections/{id}/test` | test connectivity |
-| DELETE | `/connections/{id}` | remove a source |
-| GET | `/catalog` | unified catalog |
-| POST | `/catalog/refresh` | re-introspect all sources |
-| POST | `/query` | submit a question → `{run_id}` |
-| GET | `/query/{run_id}` | status, plan, traces, result, metrics |
-| GET | `/query/{run_id}/stream` | SSE live progress |
-| POST | `/plan/explain` | native query text for each plan step |
-| POST | `/evaluation/run` | run the ground-truth suite |
-| GET | `/evaluation/summary` | latest evaluation report |
-| GET | `/evaluation/runs` | run history |
+| GET | `/health` | Liveness |
+| GET/POST | `/connections` | List/add PostgreSQL and MongoDB connections |
+| POST / DELETE | `/connections/{id}/test` / `/connections/{id}` | Test/remove a structured source |
+| GET / POST | `/catalog` / `/catalog/refresh` | Inspect/refresh the unified catalog |
+| POST | `/query` | Submit a question; returns `run_id` |
+| GET | `/query/{id}` / `/query/{id}/stream` | Read a report / follow SSE progress |
+| POST | `/plan/explain` | Explain plan steps |
+| POST | `/evaluation/run` | Run the structured ground-truth suite |
+| GET | `/evaluation/summary` / `/evaluation/runs` | Evaluation report / persisted run history |
+| GET/POST | `/multimodal/sources` | List/connect existing MinIO/S3 buckets |
+| POST | `/multimodal/sources/{id}/test` / `/multimodal/sources/{id}/sync` | Test read access / queue discovery |
+| GET | `/multimodal/sources/{id}/objects` | Browse keys and index status with pagination |
+| DELETE | `/multimodal/sources/{id}` | Disconnect and remove its index records |
+| GET | `/multimodal/status` / `/multimodal/assets` | Index/source status / discovered assets |
+| GET | `/multimodal/assets/{id}` / `/multimodal/assets/{id}/content` | Asset status / original source bytes |
+| POST | `/multimodal/assets/{id}/reindex` | Reindex an object |
+| POST | `/multimodal/search` / `/multimodal/search/image` | Text/reference-image retrieval |
+| POST | `/multimodal/evaluation` | Evaluate labeled retrieval cases |
 
-## Tests
+[Connection payloads, search filters, metadata conventions and limits](docs/multimodal.md#api)
+are documented in the detailed guide.
+
+## Verification
+
+The original database demo must be seeded for its integration tests. The full backend gate also
+requires the multimodal Compose profile and permits cached model/fixture downloads.
 
 ```bash
-cd backend && uv run pytest        # unit + DB integration (skips if stores are down)
-cd backend && uv run ruff check .  # lint
-cd frontend && npm run lint
-cd frontend && npm run build
+# Standard backend suite; external-model/infrastructure tests are opt-in.
+uv run --project backend --extra multimodal pytest backend/tests
+
+# Full backend gate, including real models, pgvector, MinIO and Redis.
+RUN_MEDIA_MODELS=1 RUN_MEDIA_INFRA=1 HF_HUB_DISABLE_XET=1 \
+  uv run --project backend --extra multimodal pytest backend/tests
+
 ```
 
-## Evaluation result
+Run frontend checks from `frontend/` in a separate terminal:
 
-The 22-query ground-truth suite scores **plan validity 1.00, mean result score 1.00 (22/22
-perfect)**, averaging ~4.5 s planning and ~150 ms execution per query. Planning is stochastic
-(the endpoint forces the default temperature), so repeated runs may occasionally need one
-self-correction.
+```bash
+cd frontend
+npm run lint
+npx tsc --noEmit
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
 
-## Notes
+Browser tests seed a temporary MinIO bucket directly,
+connect it through the UI, and clean up the fixture bucket and connections. Screenshots/traces go
+to ignored `frontend/test-results/`. Local dev and build scripts use Webpack to avoid the host's
+Turbopack CSS-worker permission error.
 
-- The Docker data-root on this machine is on an NTFS/fuseblk volume, which cannot
-  `chown`; the compose file therefore uses bind mounts under `data/` on the ext4
-  filesystem. Named volumes fail there.
-- The LLM key is required for the planner. Without it, `/query` fails gracefully
-  with `OPENAI_API_KEY is not set`, and the evaluation suite cannot run.
+**Last implementation verification (2026-10-23):** 50 backend tests passed without skips;
+6 browser tests passed; lint, TypeScript and the production build passed. The earlier structured
+22-query evaluation recorded 1.00 validity and mean score; that historical result does not measure
+multimodal retrieval quality. Use `/multimodal/evaluation` with labeled relevant asset IDs for that.
+
+## Project map and documentation
+
+```text
+backend/app/multimodal/     Source connections, sync, extraction, models, vectors, retrieval and API
+backend/app/               Catalog, planner, validator, connectors, executor, fusion and run history
+backend/tests/             Unit, API, federation, model and infrastructure tests
+frontend/                  Six-screen Next.js dashboard and browser tests
+infra/                     Store services and pinned MinIO source build
+dataset/generate.py        Structured insurance dataset and ground truth
+dataset/generate_media.py  Independent local MinIO demo seeder
+docs/                      Design, architecture and multimodal implementation guides
+```
+
+- [Multimodal guide](docs/multimodal.md): connections, sync behavior, models, API and configuration.
+- [Architecture and internals](docs/architecture.md): execution, catalog, persistence and module map.
+- [Plan specification](docs/plan-spec.md): IR, validation and current design contract.
+- [Frontend guide](frontend/README.md): dashboard development, theme and browser verification.
+- [Original project proposal](synopsis.md): broader vision, including features still unimplemented.
+- [Design tokens](DESIGN.md): the cream/orange theme, typography and layout conventions.
