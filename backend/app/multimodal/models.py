@@ -6,6 +6,8 @@ Modality = Literal["image", "audio", "video", "document"]
 
 
 class SearchRequest(BaseModel):
+    source_id: str | None = None
+    connected_only: bool = False
     query: str = Field(min_length=1, max_length=2000)
     top_k: int = Field(default=10, ge=1, le=50)
     modalities: list[Modality] = Field(default_factory=list)

@@ -45,7 +45,7 @@ class MediaConnector(BaseConnector):
                 EntityInfo(
                     name="assets",
                     kind="media",
-                    row_estimate=sum(self.service.repository.counts().values()),
+                    row_estimate=sum(self.service.repository.counts(connected_only=True).values()),
                     attributes=[
                         AttributeInfo(
                             name=name,
@@ -66,9 +66,9 @@ class MediaConnector(BaseConnector):
     def fetch(self, step):
         if step.params.semantic is None:
             raise ConnectorError("semantic_search requires params.semantic")
-        response = self.service.search(
-            SearchRequest.model_validate(step.params.semantic.model_dump())
-        )
+        request = SearchRequest.model_validate(step.params.semantic.model_dump())
+        request.connected_only = True
+        response = self.service.search(request)
         rows = []
         for hit in response["hits"]:
             asset = hit["asset"]

@@ -6,7 +6,8 @@ deterministic engine runs it across the connected databases and fuses the
 results into one source-attributed answer.
 
 > **Current scope:** PostgreSQL + MongoDB federation and local multimodal retrieval over images,
-> audio, video and documents. MinIO, pgvector and Redis adapters are available.
+> audio, video and documents discovered from connected MinIO/S3 buckets. PostgreSQL/pgvector
+> and Redis adapters are available.
 > See [multimodal setup and API](docs/multimodal.md) for local inference and indexing.
 > Oracle, semantic schema linking and production security remain future work.
 

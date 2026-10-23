@@ -61,6 +61,7 @@ def test_real_minio_import_keeps_original_and_redis_worker(tmp_path, monkeypatch
         bucket,
         tmp_path / "cache",
     )
+    storage.client.make_bucket(bucket)
     media = MediaService(settings, storage=storage, inference=FakeInference())
     monkeypatch.setattr(worker, "service", lambda: media)
     connection = Redis.from_url(settings.multimodal_redis_url)
@@ -94,3 +95,92 @@ def test_real_minio_import_keeps_original_and_redis_worker(tmp_path, monkeypatch
         # Only clear the dedicated test queue's keys.
         queue.empty()
         media.close()
+
+
+def test_minio_source_with_read_only_credentials(tmp_path):
+    from minio import Minio
+    from minio.credentials import StaticProvider
+    from minio.error import S3Error
+    from minio.minioadmin import MinioAdmin
+
+    from app.multimodal.source_models import SourceConnection
+
+    settings = Settings(multimodal_data_dir=str(tmp_path))
+    admin = MinioAdmin(
+        endpoint=settings.minio_endpoint,
+        secure=False,
+        credentials=StaticProvider(settings.minio_access_key, settings.minio_secret_key),
+    )
+    owner = Minio(
+        settings.minio_endpoint,
+        access_key=settings.minio_access_key,
+        secret_key=settings.minio_secret_key,
+        secure=False,
+    )
+    bucket, user, password = (
+        "source-test-" + uuid.uuid4().hex,
+        "reader-" + uuid.uuid4().hex,
+        uuid.uuid4().hex,
+    )
+    policy = "policy-" + uuid.uuid4().hex
+    media = MediaService(settings, inference=FakeInference())
+    owner.make_bucket(bucket)
+    try:
+        owner.put_object(
+            bucket, "claims/CL-2024-00001/statement.txt", BytesIO(b"collision evidence"), 18
+        )
+        admin.user_add(user, password)
+        admin.policy_add(
+            policy,
+            policy={
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+                        "Resource": [f"arn:aws:s3:::{bucket}"],
+                    },
+                    {
+                        "Effect": "Allow",
+                        "Action": ["s3:GetObject"],
+                        "Resource": [f"arn:aws:s3:::{bucket}/*"],
+                    },
+                ],
+            },
+        )
+        admin.attach_policy([policy], user=user)
+        source = media.sources.connect(
+            SourceConnection(
+                name="Existing read-only source",
+                endpoint=settings.minio_endpoint,
+                bucket=bucket,
+                access_key=user,
+                secret_key=password,
+                prefix="claims/",
+            ),
+            schedule=False,
+        )
+        media.sources.sync(source["id"])
+        asset = media.repository.list()[0]
+        media.process(asset["id"])
+        assert media.repository.get(asset["id"])["status"] == "ready"
+        assert media.search(SearchRequest(query="crash", connected_only=True))["hits"]
+        reader = media.sources.storage(source["id"]).client
+        with pytest.raises(S3Error):
+            reader.put_object(bucket, "should-not-exist.txt", BytesIO(b"x"), 1)
+        owner.put_object(
+            bucket, "claims/CL-2024-00001/statement.txt", BytesIO(b"collision evidence updated"), 26
+        )
+        media.sources.sync(source["id"])
+        assert media.sources.repository.get(source["id"])["summary"]["updated"] == 1
+        owner.remove_object(bucket, "claims/CL-2024-00001/statement.txt")
+        media.sources.sync(source["id"])
+        assert media.repository.list() == []
+        media.sources.repository.disconnect(source["id"])
+    finally:
+        media.close()
+        admin.user_remove(user)
+        admin.policy_remove(policy)
+        for item in owner.list_objects(bucket, recursive=True):
+            owner.remove_object(bucket, item.object_name)
+        owner.remove_bucket(bucket)

@@ -1,6 +1,7 @@
 export type Modality = "image" | "audio" | "video" | "document";
 export type MediaAsset = {
   id: string;
+  source_id: string | null;
   name: string;
   modality: Modality;
   mime_type: string;
@@ -15,6 +16,8 @@ export type MediaAsset = {
   content_url: string;
 };
 export type MediaSearch = {
+  source_id?: string | null;
+  connected_only?: boolean;
   query: string;
   top_k?: number;
   modalities?: Modality[];
@@ -53,6 +56,7 @@ export type MediaSearchResult = {
   elapsed_ms: number;
 };
 export type MediaStatus = {
+  source_count: number;
   counts: Record<string, number>;
   storage: string;
   queue: string;
@@ -60,4 +64,40 @@ export type MediaStatus = {
   formats: string[];
   max_upload_mb: number;
   models: { text: string; image: string; audio: string };
+};
+
+export type MediaSource = {
+  id: string;
+  name: string;
+  kind: "minio" | "s3";
+  endpoint: string;
+  bucket: string;
+  prefix: string;
+  secure: boolean;
+  sync_interval_seconds: number;
+  status: "connected" | "syncing" | "failed";
+  error: string | null;
+  last_sync: string | null;
+  summary: Record<string, number>;
+};
+export type SourceConnection = {
+  name: string;
+  endpoint: string;
+  access_key: string;
+  secret_key: string;
+  bucket: string;
+  prefix: string;
+  secure: boolean;
+  sync_interval_seconds: number;
+};
+export type SourceObject = {
+  key: string;
+  size: number;
+  supported: boolean;
+  status: string;
+  asset_id: string | null;
+};
+export type SourceObjects = {
+  objects: SourceObject[];
+  next_after: string | null;
 };

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     minio_secret_key: str = "crossquery-local-dev"
     minio_bucket: str = "crossquery-media"
     minio_secure: bool = False
+    minio_prefix: str = ""
+    multimodal_auto_connect: bool = False
+    multimodal_sync_interval: int = 60
 
     @property
     def src_pg_url(self) -> str:

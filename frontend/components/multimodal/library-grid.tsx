@@ -1,11 +1,10 @@
 "use client";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { mediaApi } from "@/lib/media-api";
 import { message } from "@/lib/media-utils";
-import type { MediaSearchResult } from "@/lib/media-types";
-import { Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import {
   assetAsEvidence,
   MediaPreview,
@@ -19,31 +18,19 @@ export function MediaLibraryGrid({
   assets,
   loading,
   refresh,
-  setResult,
   setError,
 }: {
   assets: MediaAsset[];
   loading: boolean;
   refresh: () => Promise<void>;
-  setResult: Dispatch<SetStateAction<MediaSearchResult | null>>;
   setError: (message: string | null) => void;
 }) {
   const [action, setAction] = useState<string | null>(null);
-  const manage = async (asset: MediaAsset, remove: boolean) => {
+  const manage = async (asset: MediaAsset) => {
     setAction(asset.id);
     setError(null);
     try {
-      if (remove) {
-        await mediaApi.remove(asset.id);
-        setResult((current) =>
-          current
-            ? {
-                ...current,
-                hits: current.hits.filter((hit) => hit.asset.id !== asset.id),
-              }
-            : null,
-        );
-      } else await mediaApi.retry(asset.id);
+      await mediaApi.retry(asset.id);
       await refresh();
     } catch (err) {
       setError(message(err));
@@ -54,7 +41,7 @@ export function MediaLibraryGrid({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-2xl text-ink">Your library</h2>
+        <h2 className="font-display text-2xl text-ink">Discovered evidence</h2>
         <p className="text-xs text-stone">
           Showing the latest {assets.length} files · status updates
           automatically
@@ -128,24 +115,9 @@ export function MediaLibraryGrid({
                           asset.status === "queued" ||
                           asset.status === "indexing"
                         }
-                        onClick={() => manage(asset, false)}
+                        onClick={() => manage(asset)}
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete ${asset.name}`}
-                        disabled={
-                          action === asset.id || asset.status === "indexing"
-                        }
-                        onClick={() => manage(asset, true)}
-                      >
-                        {action === asset.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
                       </Button>
                     </div>
                   </div>
@@ -158,7 +130,7 @@ export function MediaLibraryGrid({
         <p className="rounded-lg border border-hairline-soft px-6 py-10 text-center text-sm text-steel">
           {loading
             ? "Loading your library…"
-            : "No evidence yet. Upload files above to get started."}
+            : "No indexed evidence yet. Connect a bucket and wait for discovery to finish."}
         </p>
       )}
     </section>

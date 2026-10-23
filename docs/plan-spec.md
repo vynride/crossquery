@@ -18,7 +18,8 @@ results into one source-attributed answer.
 
 **Explicitly out of scope (future):** Oracle, semantic schema linking, AI/cost-based query
 optimization, non-English, production security and multi-user. Query execution remains read-only;
-explicit library uploads/reindex/removal manage internal indexing state.
+multimodal discovery indexes existing connected MinIO/S3 objects, with automatic sync and
+read-only source access. MinIO connections are managed in the Connections tab.
 
 ## 2. Architecture
 

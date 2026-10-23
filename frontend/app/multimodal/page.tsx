@@ -1,12 +1,12 @@
 "use client";
-import { FileSearch, RefreshCw, Upload, X } from "lucide-react";
+import { FileSearch, RefreshCw, Database, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   assetAsEvidence,
   MediaEvidenceGrid,
 } from "@/components/media-evidence";
 import { MediaSearchPanel } from "@/components/multimodal/search-panel";
-import { MediaUploadPanel } from "@/components/multimodal/upload-panel";
+import { MediaSourcesPanel } from "@/components/multimodal/sources-panel";
 import { MediaLibraryGrid } from "@/components/multimodal/library-grid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,11 +17,13 @@ import type {
   MediaAsset,
   MediaSearchResult,
   MediaStatus,
+  MediaSource,
 } from "@/lib/media-types";
 import { cn } from "@/lib/utils";
 export default function MultimodalPage() {
   const [tab, setTab] = useState<"search" | "library">("search");
   const [status, setStatus] = useState<MediaStatus | null>(null);
+  const [sources, setSources] = useState<MediaSource[]>([]);
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,13 +32,15 @@ export default function MultimodalPage() {
   const alive = useRef(false);
   const refresh = useCallback(async () => {
     try {
-      const [state, library] = await Promise.all([
+      const [state, library, stores] = await Promise.all([
         mediaApi.status(),
         mediaApi.library(),
+        mediaApi.sources(),
       ]);
       if (alive.current) {
         setStatus(state);
         setAssets(library.assets);
+        setSources(stores);
       }
     } catch (err) {
       if (alive.current) setError(message(err));
@@ -70,7 +74,8 @@ export default function MultimodalPage() {
           </h1>
           <p className="mt-3 max-w-2xl text-slate">
             Search photographs, recordings, videos and documents by meaning.
-            Keep every match connected to its source and claim.
+            Search directly across connected object stores, with source and
+            claim attribution.
           </p>
         </div>
         <Badge variant="cream" className="mt-1">
@@ -105,7 +110,7 @@ export default function MultimodalPage() {
           {(
             [
               ["search", "Search evidence"],
-              ["library", "Manage library"],
+              ["library", "Sources & evidence"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -163,6 +168,7 @@ export default function MultimodalPage() {
       <div hidden={tab !== "search"}>
         <div className="flex flex-col gap-6">
           <MediaSearchPanel
+            sources={sources}
             ready={ready}
             setResult={setResult}
             setError={setError}
@@ -201,18 +207,18 @@ export default function MultimodalPage() {
                 />
                 <h2 className="font-display text-2xl text-ink">
                   {ready
-                    ? "A description is all you need."
-                    : "Build your evidence library."}
+                    ? "Search your connected evidence."
+                    : "Connect your evidence source."}
                 </h2>
                 <p className="max-w-lg text-sm text-steel">
                   {ready
-                    ? "Describe a scene, a statement or a document to find relevant evidence across your library."
-                    : "Add images, audio, videos or documents, then search them together. The first upload may take longer while local models are prepared."}
+                    ? "Describe a scene, a statement or a document to find relevant evidence in connected stores."
+                    : "Connect a MinIO bucket in Connections. Existing images, recordings, videos and documents are discovered and indexed automatically."}
                 </p>
                 {!ready && (
                   <Button variant="cream" onClick={() => setTab("library")}>
-                    <Upload className="h-4 w-4" />
-                    Add evidence
+                    <Database className="h-4 w-4" />
+                    View sources
                   </Button>
                 )}
               </CardContent>
@@ -222,17 +228,15 @@ export default function MultimodalPage() {
       </div>
       <div hidden={tab !== "library"}>
         <div className="flex flex-col gap-6">
-          <MediaUploadPanel
-            status={status}
+          <MediaSourcesPanel
+            sources={sources}
             refresh={refresh}
             setError={setError}
-            setNotice={setNotice}
           />
           <MediaLibraryGrid
             assets={assets}
             loading={loading}
             refresh={refresh}
-            setResult={setResult}
             setError={setError}
           />
         </div>

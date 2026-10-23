@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { mediaApi } from "@/lib/media-api";
 import { message } from "@/lib/media-utils";
-import type { MediaSearchResult } from "@/lib/media-types";
+import type { MediaSearchResult, MediaSource } from "@/lib/media-types";
 import { Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { Modality } from "@/lib/media-types";
@@ -14,11 +14,14 @@ export function MediaSearchPanel({
   ready,
   setResult,
   setError,
+  sources,
 }: {
   ready: number;
+  sources: MediaSource[];
   setResult: Dispatch<SetStateAction<MediaSearchResult | null>>;
   setError: (message: string | null) => void;
 }) {
+  const [sourceId, setSourceId] = useState("");
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"text" | "image">("text");
   const [queryImage, setQueryImage] = useState<File | null>(null);
@@ -34,8 +37,9 @@ export function MediaSearchPanel({
     try {
       const found =
         mode === "image" && queryImage
-          ? await mediaApi.searchImage(queryImage, topK)
+          ? await mediaApi.searchImage(queryImage, topK, sourceId)
           : await mediaApi.search({
+              source_id: sourceId || null,
               query: query.trim(),
               top_k: topK,
               modalities: modality ? [modality] : [],
@@ -153,6 +157,19 @@ export function MediaSearchPanel({
               {searching ? "Searching" : "Search"}
             </Button>
           </div>
+          <select
+            aria-label="Search source"
+            className={selectClass}
+            value={sourceId}
+            onChange={(event) => setSourceId(event.target.value)}
+          >
+            <option value="">All connected sources</option>
+            {sources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.name} · {source.bucket}
+              </option>
+            ))}
+          </select>
           <p className="text-xs text-steel">
             Matches include their source, document page or recording timestamp.
             Speech is searched through its transcript.

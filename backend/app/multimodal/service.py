@@ -10,6 +10,7 @@ from app.multimodal.extraction import FORMATS, Extractor, chunks
 from app.multimodal.inference import LocalInference
 from app.multimodal.models import IndexedPart, SearchRequest
 from app.multimodal.repository import MediaRepository
+from app.multimodal.sources import SourceManager
 from app.multimodal.storage import LocalStorage, MinioStorage
 
 
@@ -42,14 +43,43 @@ class MediaService:
             raise ValueError("MULTIMODAL_QUEUE must be local or redis")
         self.extractor = Extractor(self.inference, settings)
         self._executor = None
+        self.sources = SourceManager(self.repository, settings, self.schedule)
 
     def start(self):
         if self.settings.multimodal_queue == "local":
             self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="media-index")
             for asset_id in self.repository.pending(recover=True):
                 self.schedule(asset_id)
+        self.sources.start()
+        if self.settings.multimodal_auto_connect:
+            from app.multimodal.source_models import SourceConnection
+
+            body = SourceConnection(
+                name=f"minio:{self.settings.minio_bucket}",
+                endpoint=self.settings.minio_endpoint,
+                access_key=self.settings.minio_access_key,
+                secret_key=self.settings.minio_secret_key,
+                bucket=self.settings.minio_bucket,
+                prefix=self.settings.minio_prefix,
+                secure=self.settings.minio_secure,
+                sync_interval_seconds=self.settings.multimodal_sync_interval,
+            )
+            if not any(
+                source["config"]["endpoint"] == body.endpoint
+                and source["config"]["bucket"] == body.bucket
+                and source["config"]["prefix"] == body.prefix
+                for source in self.sources.repository.list()
+            ):
+                try:
+                    self.sources.connect(body)
+                except Exception as exc:  # noqa: BLE001 -- source failure must not prevent the API starting
+                    config = body.model_dump(exclude={"name"})
+                    config["secret_key"] = body.secret_key.get_secret_value()
+                    source = self.sources.repository.save(body.name, config)
+                    self.sources.repository.complete(source["id"], {}, str(exc)[:1000])
 
     def close(self):
+        self.sources.close()
         if self._executor:
             self._executor.shutdown(wait=True)
         self.repository.engine.dispose()
@@ -113,11 +143,11 @@ class MediaService:
         return self.public_asset(asset)
 
     def process(self, asset_id: str):
-        if not self.repository.claim(asset_id):
+        asset = self.repository.claim_asset(asset_id)
+        if asset is None:
             return
-        asset = self.repository.get(asset_id)
         try:
-            path = self.storage.path(asset["object_key"])
+            path = self.storage_for(asset).path(asset["object_key"])
             with path.open("rb") as source:
                 fingerprint = hashlib.file_digest(source, "sha256").hexdigest()
             with TemporaryDirectory(prefix="crossquery-media-") as workspace:
@@ -144,9 +174,14 @@ class MediaService:
                                 **position,
                             )
                         )
-                self.repository.finish(asset_id, parts, sha256=fingerprint)
+                self.repository.finish(
+                    asset_id, parts, sha256=fingerprint, revision=asset["source_revision"]
+                )
         except Exception as exc:  # noqa: BLE001 -- persist adapter/model failures for retry
-            self.repository.transition(asset_id, "failed", str(exc)[:2000])
+            self.repository.fail(asset_id, asset["source_revision"], str(exc)[:2000])
+
+    def storage_for(self, asset):
+        return self.sources.storage(asset["source_id"]) if asset["source_id"] else self.storage
 
     def import_object(self, key, entity_type=None, entity_id=None):
         if not isinstance(self.storage, MinioStorage):

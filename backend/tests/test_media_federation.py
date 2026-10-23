@@ -3,6 +3,7 @@ from io import BytesIO
 import pytest
 from test_core import RowConnector, fragment
 from test_media_service import FakeInference
+from test_media_sources import ExistingBucket, connection
 
 from app.config import Settings
 from app.execution.executor import Executor
@@ -12,10 +13,20 @@ from app.multimodal.service import MediaService
 from app.planner.validator import ValidationError, Validator
 
 
+def connected_asset(media, tmp_path):
+    bucket = ExistingBucket(tmp_path / "bucket")
+    bucket.seed("claims/statement.txt", b"collision evidence", {"x-amz-meta-claim-no": "CL-1"})
+    media.sources.storage_factory = lambda source: bucket
+    source = media.sources.connect(connection(), schedule=False)
+    media.sources.sync(source["id"])
+    asset = media.repository.list()[0]
+    media.process(asset["id"])
+    return asset
+
+
 def test_semantic_search_joins_claim_records(tmp_path):
     media = MediaService(Settings(multimodal_data_dir=str(tmp_path)), inference=FakeInference())
-    asset = media.ingest("statement.txt", BytesIO(b"collision evidence"), "claim", "CL-1")
-    media.process(asset["id"])
+    asset = connected_asset(media, tmp_path)
     connector = MediaConnector(media)
     pg = RowConnector("pg", {"claims": [{"claim_no": "CL-1", "amount": 100}]})
     plan = Plan.model_validate(
@@ -80,8 +91,7 @@ def test_media_query_pipeline_sse_and_persisted_report(tmp_path):
     media = MediaService(
         Settings(multimodal_data_dir=str(tmp_path / "files")), inference=FakeInference()
     )
-    asset = media.ingest("report.txt", BytesIO(b"collision evidence"), "claim", "CL-1")
-    media.process(asset["id"])
+    asset = connected_asset(media, tmp_path)
 
     class LLM:
         configured = False
@@ -124,4 +134,30 @@ def test_media_query_pipeline_sse_and_persisted_report(tmp_path):
         app.state.run_manager = RunManager(pipeline)
         saved = client.get(f"/query/{run_id}").json()
         assert saved["result"]["media"][0]["asset_id"] == asset["id"]
+    media.close()
+
+
+def test_federation_reads_only_connected_sources(tmp_path):
+    from app.models.plan import Step
+
+    media = MediaService(
+        Settings(multimodal_data_dir=str(tmp_path / "index")), inference=FakeInference()
+    )
+    legacy = media.ingest("legacy.txt", BytesIO(b"collision evidence"))
+    media.process(legacy["id"])
+    connector = MediaConnector(media)
+    step = Step(
+        id="s",
+        store=connector.name,
+        entity="assets",
+        op="semantic_search",
+        produces="evidence",
+        params={"semantic": {"query": "crash"}},
+    )
+    assert connector.fetch(step).rows == []
+    asset = connected_asset(media, tmp_path)
+    assert [row["asset_id"] for row in connector.fetch(step).rows] == [asset["id"]]
+    media.sources.repository.disconnect(asset["source_id"])
+    assert connector.fetch(step).rows == []
+    assert media.repository.get(legacy["id"]) is not None
     media.close()

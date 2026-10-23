@@ -1,153 +1,176 @@
-# Local multimodal retrieval
+# Multimodal retrieval from connected object stores
 
-CrossQuery indexes images, spoken audio, video frames/transcripts, and documents locally. The
-library is a virtual read-only query source named `media:library/assets`. Search works without an
-LLM key; asking for a combined database/media report uses the existing configured planner.
+CrossQuery connects to an **existing MinIO or S3-compatible bucket**, discovers supported media,
+and indexes that content for semantic retrieval. The object store remains the source of truth.
+The application reads objects; discovery, reindexing and disconnecting never create or delete
+bucket objects. The media index, cached bytes and connection configuration are stored locally
+(or in the configured PostgreSQL/pgvector database).
 
-## Run locally
+## Connect a source
 
-Install FFmpeg (including ffprobe) and the CPU inference extra, then start the existing API:
+1. Open **Connections**, select **MinIO · multimodal object store**, and enter a name, endpoint,
+   existing bucket, access key and secret key. An optional prefix limits discovery to a folder.
+2. Enable TLS for an HTTPS endpoint. Credentials need `s3:ListBucket`, `s3:GetBucketLocation` and
+   `s3:GetObject` permissions; bucket creation, uploads and deletes are unnecessary.
+3. Add the connection. CrossQuery verifies access and immediately queues a bucket sync.
+4. Open **Multimodal → Sources & evidence** to browse object keys, inspect discovery/indexing
+   status, or sync again. Future changes are discovered automatically, every 60 seconds by default.
+5. Search by description, media type, claim number and connected source. A reference image can
+   also be supplied as a query. Results link to the original source with page or timestamp evidence.
+
+The MinIO connection appears beside PostgreSQL and MongoDB in **Connections**, where it can be
+tested or disconnected. Disconnect removes its index records while preserving source objects.
+Access and secret keys are never returned by connection-listing or source-status endpoints.
+
+## Local setup
 
 ```bash
+# From the repository root: original databases plus local MinIO, pgvector and Redis.
+docker compose -f infra/docker-compose.yml --profile multimodal up -d --build
 cd backend
 uv sync --extra multimodal
 uv run --extra multimodal uvicorn app.main:app --reload --port 8000
 ```
 
-The normal API still needs its PostgreSQL catalog; start the original stores with
-`docker compose -f infra/docker-compose.yml up -d`. The multimodal library itself defaults to
-SQLite plus files under `data/multimodal/`. Models download on their first use to `data/models/`;
-after they are cached, inference runs locally without a hosted AI service. CPU threads default to
-2, and one local indexing worker runs at a time. Use one Uvicorn worker for this local queue.
+Install FFmpeg and ffprobe for audio/video decoding. Models are downloaded to ignored `data/models/`
+on first use and inference runs locally on CPU. The dashboard runs with `cd frontend && npm ci &&
+npm run dev -- --port 3001`. The local MinIO console is at `http://localhost:59001`.
 
-Open `/multimodal` in the Next.js dashboard. Upload files, optionally associate them with
-`entity_type=claim` and an exact claim number as `entity_id`, and wait for status `ready` before
-searching. Uploading returns immediately with status `queued`. The page polls persisted job
-status, shows errors, and supports reindexing and removing assets. The Ask screen can include
-matching evidence alongside database rows; the Plan screen shows semantic retrieval nodes.
+For a ready-to-use local datastore, run the **dataset seeder**, which writes directly to local
+MinIO independently of the application:
 
-## Modules and behavior
+```bash
+# From the repository root; the API must already be running for --connect.
+PYTHONPATH=backend uv run --project backend --extra multimodal python dataset/generate_media.py \
+  --include-audio --connect
+```
+
+This seeds `crossquery-media/crossquery-demo/` with a synthetic claim report, collision illustration,
+scanned statement and video, plus a separate public speech reference. It creates a read-only demo
+account and connects that existing data to CrossQuery. These are explicitly labeled demonstration
+fixtures. Other applications or your existing pipelines can populate a source bucket normally;
+CrossQuery discovers their objects without an ingestion/upload step in its dashboard.
+
+## Discovery and indexing
+
+The persistent `media_sources` table holds connection configuration, last sync/attempt times,
+status and counts. Each asset references its source, original key, ETag/revision and metadata.
+The `(source_id, object_key)` index makes repeated discovery idempotent. Identical object keys in
+different stores remain independent.
+
+A successful sync scans the configured prefix, stats supported objects, and queues new or changed
+objects. Unchanged objects keep their existing index. Unsupported formats, empty objects and
+objects over the configured size limit are skipped. Once the entire listing succeeds, index
+records for disappeared or newly unsupported objects are removed. Failed or partial listings
+never prune existing records. Object ETags, modification timestamps and entity metadata trigger
+updates. Revision checks prevent an older indexing job from overwriting a newer object revision.
+
+Source discovery runs separately from model inference. Indexing uses one CPU worker by default,
+or Redis/RQ when configured. Index replacement and the ready transition are atomic. Failed jobs
+retain their errors and can be reindexed; local startup resumes interrupted jobs and discovery.
+Source failures back off until the next configured sync interval.
+
+Claim association comes from source metadata (`x-amz-meta-claim-no`, or `x-amz-meta-entity-type`
+and `x-amz-meta-entity-id`) or a `CL-YYYY-NNNNN` claim number in an object path. This supplies the
+`claim_no` join key for existing PostgreSQL claim records.
 
 | Module | Responsibility |
 |---|---|
-| `multimodal/storage.py` | Local objects or MinIO; cached source files for HTTP range playback |
-| `multimodal/repository.py` | Persistent asset/job state, model signatures, vectors and exact metadata filters |
-| `multimodal/extraction.py` | Text chunks, PDF pages, DOCX text, OCR images, FFmpeg frames and audio |
-| `multimodal/inference.py` | Lazy, serialized CPU model loading and inference |
-| `multimodal/service.py` | Upload limits, job lifecycle, atomic index replacement and search ranking |
-| `multimodal/worker.py` | Optional Redis/RQ worker entry point |
-| `multimodal/connector.py` | Read-only `semantic_search` connector for existing query plans |
-| `multimodal/evaluation.py` | Precision@k, recall@k, reciprocal rank and search latency |
-| `multimodal/routes.py` | HTTP contract, source streaming, asset management and retrieval |
+| `multimodal/source_models.py` | Validated MinIO/S3 connection settings |
+| `multimodal/source_repository.py` | Source state, object identity and incremental discovery |
+| `multimodal/sources.py` | Read-only connection tests, browsing and automatic bucket sync |
+| `multimodal/storage.py` | Object retrieval and ETag-aware local cache |
+| `multimodal/repository.py` | Persistent asset/job state and vectors; existing indexes migrate automatically |
+| `multimodal/extraction.py` | Text chunks, PDF/DOCX, OCR, sampled video frames and audio |
+| `multimodal/inference.py` | Lazy CPU CLIP, sentence embeddings, Whisper and OCR |
+| `multimodal/service.py` | Source resolution, indexing lifecycle, search and rank fusion |
+| `multimodal/worker.py` | Optional Redis/RQ indexing worker |
+| `multimodal/connector.py` | Read-only semantic retrieval in the validated query DAG |
+| `multimodal/evaluation.py` | Precision@k, recall@k, reciprocal rank and retrieval latency |
+| `multimodal/routes.py` | Source connection, sync, browsing, streaming and search APIs |
 
-Images and sampled video frames use `sentence-transformers/clip-ViT-B-32`. Text chunks, OCR text
-and timestamped Whisper transcripts use `sentence-transformers/all-MiniLM-L6-v2`. Audio uses
-`faster-whisper` with `tiny.en` on CPU/int8. RapidOCR handles images and scanned PDF pages. The
-models are configurable; changing an embedding model requires reindexing existing assets.
+## Retrieval and formats
 
-Text queries are encoded into each active embedding space independently. Filtering by modality
-and entity happens before vector search. Results are deduplicated by asset, with supporting
-page/timestamp excerpts retained. Cross-space results use reciprocal rank fusion (constant 60),
-since raw CLIP and sentence cosine scores are not directly comparable. The displayed similarity
-is a cosine score for the matched evidence, not a probability or correctness percentage.
+Images and video frames use `sentence-transformers/clip-ViT-B-32`; documents, OCR text and
+transcripts use `sentence-transformers/all-MiniLM-L6-v2`. Audio is transcribed with faster-whisper
+`tiny.en` on CPU/int8. RapidOCR handles image text and scanned PDF pages. Changing an embedding
+model requires reindexing.
 
-Supported formats: PNG/JPEG/WebP/BMP; WAV/MP3/M4A/OGG/FLAC; MP4/WebM/MOV/MKV;
-TXT/Markdown/CSV/JSON/PDF/DOCX. Limits: 100 MB per asset, 20 million pixels per image, 100 PDF
-pages, 500,000 extracted characters per text chunking input, 600 seconds per audio/video asset,
-and at most 32 sampled video frames (defaults). Decoding support depends on the installed FFmpeg
-build. Video sampling includes the start and samples every 5 seconds, increasing the interval for
-long clips to respect the frame cap. Speech retrieval searches what was said; environmental
-sound classification is not implemented. Video retrieval does not analyze every frame.
+Text queries are encoded into each applicable space; metadata filters apply before vector search.
+Results are deduplicated by asset and fused using reciprocal rank fusion (constant 60). A displayed
+cosine similarity describes the matched evidence and is not a probability. Image queries search
+image/video-frame/scanned-page vectors. Audio retrieval searches speech transcripts; environmental
+sound classification is outside this implementation.
 
-Asset transitions are `queued → indexing → ready` or `failed`. Index replacement and the ready
-transition are one database transaction. Local startup recovers interrupted jobs. Failures are
-stored with their error, and reindexing retries them. Deleting a library upload removes its
-managed object; deleting a MinIO import removes only its index record, preserving the source.
+Formats: PNG/JPEG/WebP/BMP; WAV/MP3/M4A/OGG/FLAC; MP4/WebM/MOV/MKV; TXT/Markdown/CSV/JSON/PDF/DOCX.
+Defaults: 100 MB per object, 20 million pixels per image, 100 PDF pages, 500,000 characters per
+chunking input, 600 seconds per recording/video and at most 32 sampled frames. Videos start at
+frame time zero with a default five-second interval, increased for long clips to respect the cap.
+Decoding depends on the installed FFmpeg codecs; browser playback depends on browser codecs.
 
 ## API
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/multimodal/status` | Counts, model names, supported formats and configured adapters |
-| POST | `/multimodal/assets` | Multipart upload: `file`, optional `entity_type`, `entity_id`; returns 202 |
-| GET | `/multimodal/assets?limit=100&offset=0` | Asset library and status counts |
-| GET | `/multimodal/assets/{id}` | Persisted asset/job status and errors |
-| GET | `/multimodal/assets/{id}/content` | Original source; HTTP range requests supported |
-| POST | `/multimodal/assets/{id}/reindex` | Queue a new index attempt; returns 202 |
-| DELETE | `/multimodal/assets/{id}` | Remove library entry and its managed upload |
-| POST | `/multimodal/import` | Index an existing configured MinIO bucket object by `object_key` |
-| POST | `/multimodal/search` | Text-to-media retrieval with exact metadata filters |
-| POST | `/multimodal/search/image` | Multipart reference-image retrieval, optional `top_k` |
-| POST | `/multimodal/evaluation` | Evaluate labeled queries using relevant asset IDs |
-
-```bash
-curl -F file=@accident-photo.jpg -F entity_type=claim -F entity_id=CL-2024-00001 \
-  http://localhost:8000/multimodal/assets
-curl -H 'Content-Type: application/json' \
-  -d '{"query":"vehicle collision damage","top_k":10,"modalities":[],"entity_type":"claim","entity_id":"CL-2024-00001"}' \
-  http://localhost:8000/multimodal/search
-```
-
-`POST /multimodal/evaluation` accepts `{"cases":[{"query":"accident damage","top_k":5,
-"relevant_asset_ids":["<asset-id>"]}]}`. Precision@k uses k as its denominator; recall uses the
-number of labeled relevant assets. Expected IDs must exist and be ready. Reports include each
-query's retrieved asset IDs, all three quality metrics and measured retrieval latency.
-
-## Federated plans
-
-The existing `plan.v1` schema supports a `semantic_search` step:
+| GET | `/multimodal/sources` | List source connections with credentials redacted |
+| POST | `/multimodal/sources` | Validate access, save a connection and queue discovery; 202 |
+| POST | `/multimodal/sources/{id}/test` | Verify read access |
+| POST | `/multimodal/sources/{id}/sync` | Queue incremental discovery; 202 |
+| GET | `/multimodal/sources/{id}/objects?limit=100&after=...` | Browse object keys and index status |
+| DELETE | `/multimodal/sources/{id}` | Disconnect and remove its index, retaining bucket objects |
+| GET | `/multimodal/status` | Counts, adapters, supported formats and model names |
+| GET | `/multimodal/assets?connected_only=true&source_id=...` | Discovered evidence and status |
+| GET | `/multimodal/assets/{id}` | Asset/indexing status |
+| GET | `/multimodal/assets/{id}/content` | Proxy the source object; HTTP range playback supported |
+| POST | `/multimodal/assets/{id}/reindex` | Retry indexing an object |
+| POST | `/multimodal/search` | Text retrieval, exact entity/modality/source filters |
+| POST | `/multimodal/search/image` | Multipart reference-image query (`file`, `top_k`, optional `source_id`) |
+| POST | `/multimodal/evaluation` | Evaluate labeled queries against relevant asset IDs |
 
 ```json
 {
-  "id": "media",
-  "store": "media:library",
-  "entity": "assets",
-  "op": "semantic_search",
-  "params": {"semantic": {
-    "query": "accident photographs and statements",
-    "top_k": 10,
-    "entity_type": "claim",
-    "entity_id": "CL-2024-00001"
-  }},
-  "select": [],
-  "depends_on": [],
-  "produces": "evidence"
+  "name": "minio:claim-evidence",
+  "kind": "minio",
+  "endpoint": "localhost:59000",
+  "bucket": "existing-evidence",
+  "prefix": "claims/",
+  "access_key": "reader",
+  "secret_key": "your-read-credential",
+  "secure": false,
+  "sync_interval_seconds": 60
 }
 ```
 
-Returned columns include `asset_id`, `name`, `modality`, `claim_no`, `entity_type`, `entity_id`,
-`excerpt`, `source`, `content_url`, `score`, `start`, `end`, and `page`. `claim_no` is populated
-when the asset is explicitly associated with an entity of type `claim`. This allows ordinary
-validated joins such as `claims.claim_no = evidence.claim_no`. The media catalog and candidate
-links are included automatically; no editable database connection is created for this virtual
-source. Plans and explanations show the retrieval operation, and SSE traces use existing events.
-The fused response adds a `media` evidence list which persists with the run.
+Post the connection above to `/multimodal/sources`. Search with
+`{"query":"rear-end collision damage","connected_only":true,"top_k":10,"entity_type":"claim",
+"entity_id":"CL-2024-00001","source_id":"<optional-source-id>"}`. Bucket names/keys are source
+metadata, and source byte access always resolves through the asset's own connection.
 
-## Optional MinIO, pgvector and Redis
+## Federated plans
 
-```bash
-docker compose -f infra/docker-compose.yml --profile multimodal up -d --build
-```
+The virtual catalog source remains `media:library/assets`. A `semantic_search` step accepts
+`params.semantic` with the same text search fields, including optional source/entity filters.
+Connected object stores feed that catalog automatically. The connector exposes claim numbers,
+asset IDs, excerpts, source URIs, content links and timestamps/pages. Normal validated joins
+combine those rows with PostgreSQL/MongoDB records; the fused answer includes a `media` evidence
+list. The Ask screen renders that evidence, the Plan screen shows retrieval steps, and run results
+persist across restarts. When sources are connected, federated media retrieval uses their evidence.
 
-This adds PostgreSQL/pgvector on 55433, MinIO on 59000 (console 59001), and Redis on 56379.
-MinIO is built locally from a pinned upstream community source release, because its old public
-container images are unavailable. The first build downloads Go dependencies and takes longer.
-No existing PostgreSQL data directory is changed to a different image.
+## Index/queue configuration
 
-Set these variables in `.env` to select the adapters:
+Connections are normally configured in the dashboard. Optional environment bootstrapping can
+register the configured `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_PREFIX`, credentials and TLS setting
+when `MULTIMODAL_AUTO_CONNECT=true`; these settings must reference an existing bucket. No bucket
+is created on connection. Connections saved by the dashboard resume sync automatically at startup.
+
+SQLite and local cache work without an extra vector service. To use the Compose pgvector instance
+and Redis worker instead:
 
 ```dotenv
 MULTIMODAL_DATABASE_URL=postgresql+psycopg://crossquery:crossquery@localhost:55433/multimodal
-MULTIMODAL_STORAGE=minio
 MULTIMODAL_QUEUE=redis
 MULTIMODAL_REDIS_URL=redis://localhost:56379/0
-MINIO_ENDPOINT=localhost:59000
-MINIO_ACCESS_KEY=crossquery
-MINIO_SECRET_KEY=crossquery-local-dev
-MINIO_BUCKET=crossquery-media
 ```
-
-Restart the API and start the queue worker with the same `.env`:
 
 ```bash
 cd backend
@@ -155,52 +178,41 @@ uv run --extra multimodal rq worker crossquery-media --url redis://localhost:563
   --worker-class rq.worker.SimpleWorker
 ```
 
-The bucket is created if absent. Uploads are managed objects; `/multimodal/import` references
-existing objects without modifying them. Cache keys include the object's ETag, so reindexing sees
-changed content. PostgreSQL automatically enables the vector extension, stores model-specific
-vectors, and performs exact cosine ordering with pgvector; SQLite performs exact cosine search
-in Python. Both implementations apply the same filters and deduplication. Approximate indexes
-and large-library query optimization remain later work.
+Use the same environment/index database for the API and worker. PostgreSQL enables pgvector and
+performs exact cosine ordering; SQLite does exact cosine ranking in Python. Approximate indexes
+and large-library optimization remain future work. MinIO is built from a pinned upstream source
+release because the old public container images are unavailable.
 
 ## Verification
 
 ```bash
-cd backend
-uv run --extra multimodal pytest
-# Include real model downloads/inference, pgvector, MinIO, Redis and the standard source stores:
-RUN_MEDIA_MODELS=1 RUN_MEDIA_INFRA=1 HF_HUB_DISABLE_XET=1 uv run --extra multimodal pytest
-```
-
-Standard tests use injected inference adapters to validate failure/retry behavior, metadata
-filtering, ranking, source streaming, job recovery, API validation, federation/SSE and persistence.
-Real-model smoke tests check semantic text ranking, CLIP image ranking, scanned-document OCR,
-Whisper transcription and indexing/retrieval. Their public speech fixture downloads from
-whisper.cpp into ignored `data/` on the first opt-in run. Infrastructure tests use a temporary
-PostgreSQL database, unique MinIO bucket and isolated Redis database 15. Start the Compose
-profile and seed the original synthetic stores with `dataset/generate.py` before the full run.
-
-## Primary implementation references
-
-- [Sentence Transformers image search](https://sbert.net/examples/sentence_transformer/applications/image-search/README.html)
-- [faster-whisper CPU inference](https://github.com/SYSTRAN/faster-whisper)
-- [pgvector SQLAlchemy support](https://github.com/pgvector/pgvector-python)
-- [RQ queues and workers](https://python-rq.org/docs/)
-- [Pinned MinIO source release](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
-
-Frontend checks (after the backend gate succeeds):
-
-```bash
+# Backend: models and optional infrastructure are real in the full gate.
+RUN_MEDIA_MODELS=1 RUN_MEDIA_INFRA=1 HF_HUB_DISABLE_XET=1 uv run --project backend --extra multimodal pytest backend/tests
 cd frontend
-npm ci
-npx playwright install chromium
 npm run lint
 npx tsc --noEmit
 npm run build
 npm run test:e2e
 ```
 
-The local dev/build scripts explicitly use Next.js's Webpack mode to avoid the Turbopack CSS
-worker permission failure on this host. Browser tests start or reuse the local API and dashboard,
-exercise uploads/search/reindex/removal, reference-image retrieval, invalid uploads, a fused SSE
-answer, and mobile layout. They create isolated test assets and remove them after each test.
-Screenshots and traces are written to ignored `frontend/test-results/`.
+Tests cover incremental discovery, object changes/removals, interrupted scans, revision races,
+credential redaction, prefix/source isolation, schema migration and automatic background sync.
+Real MinIO tests use a restricted read-only account, verify retrieval succeeds, and verify writes
+are denied. Browser fixtures populate a temporary MinIO bucket independently, then test adding
+that connection in the UI, object browsing, discovery of new objects, filtered search,
+reference-image queries, missing-bucket errors, fused answers and mobile layout. Source fixture
+buckets and test connections are cleaned up. Model tests also exercise actual text, image, OCR and
+transcription inference; infrastructure tests cover pgvector and Redis. Webpack is selected for
+local dev/build to avoid the host's Turbopack CSS-worker permission error.
+
+Earlier direct upload APIs remain deprecated for compatibility; they are not used by the connected
+source workflow or exposed as dashboard ingestion controls.
+
+## Primary references
+
+- [Sentence Transformers image search](https://sbert.net/examples/sentence_transformer/applications/image-search/README.html)
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
+- [pgvector Python](https://github.com/pgvector/pgvector-python)
+- [MinIO Python SDK](https://github.com/minio/minio-py)
+- [RQ](https://python-rq.org/docs/)
+- [Pinned MinIO release](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
