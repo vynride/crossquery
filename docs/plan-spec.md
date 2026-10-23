@@ -10,15 +10,15 @@ results into one source-attributed answer.
 
 **MVP scope**
 
-- Stores: **PostgreSQL** and **MongoDB** only.
-- Data: **structured / text only**. No media, no embeddings, no vector search.
+- Sources: **PostgreSQL**, **MongoDB**, and the virtual **media:library** source.
+- Data: structured/text plus images, audio, video and documents; see [multimodal.md](multimodal.md).
 - Natural language: English.
 - Read-only. No writes, no DDL.
 - Single user. No auth.
 
-**Explicitly out of scope (future):** Oracle, MinIO, CLIP/sentence-transformer embeddings,
-Whisper, multimodal retrieval, AI/cost-based query optimization, non-English, production security,
-multi-user.
+**Explicitly out of scope (future):** Oracle, semantic schema linking, AI/cost-based query
+optimization, non-English, production security and multi-user. Query execution remains read-only;
+explicit library uploads/reindex/removal manage internal indexing state.
 
 ## 2. Architecture
 
@@ -41,7 +41,7 @@ The LLM emits a **normalized relational-algebra operator tree**, not native quer
 compiles operators into native SQL / Mongo syntax. This keeps plans store-agnostic, validatable,
 and visualizable.
 
-**Operators:** `scan`, `filter`, `project`, `sort`, `limit`, `aggregate`, `group_by`; cross-source
+**Operators:** `scan`, `filter`, `project`, `sort`, `limit`, `aggregate`, `group_by`, `semantic_search`; cross-source
 `join` and `lookup` nodes are represented in the plan's top-level `joins` list. A join entry's
 `op` is `join` (default) or `lookup`; both use deterministic engine-side key matching. A lookup
 defaults to left-outer semantics; either operation can specify `type` as `inner` or `left`.
@@ -222,7 +222,8 @@ stores via the connectors and dumps ground truth to `dataset/generated/`.
 - **Execution latency** — engine time.
 - **Sub-query count** — number of store-local queries issued.
 
-(`retrieval precision/recall` deferred to the multimodal version.)
+Multimodal precision@k, recall@k, reciprocal rank and latency are exposed by
+`POST /multimodal/evaluation`; see [multimodal.md](multimodal.md).
 
 ## 12. UI (Next.js App Router + Tailwind + shadcn/ui)
 

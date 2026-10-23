@@ -5,7 +5,7 @@ import time
 import uuid
 from typing import Any
 
-from app.catalog.introspect import refresh_catalog
+from app.catalog.introspect import compute_candidate_links, refresh_catalog
 from app.catalog.store import CatalogStore
 from app.connectors.registry import load_connectors
 from app.execution.executor import Executor
@@ -23,13 +23,36 @@ def _noop(event: str, payload: dict[str, Any]) -> None:
 class Pipeline:
     """Ties catalog, planner, validator, executor and fusion together."""
 
-    def __init__(self, store: CatalogStore, llm: LLMClient) -> None:
+    def __init__(self, store: CatalogStore, llm: LLMClient, media_service=None) -> None:
         self.store = store
         self.llm = llm
+        self.media_service = media_service
+
+    def connectors(self):
+        connectors = load_connectors(self.store)
+        if self.media_service:
+            from app.multimodal.connector import MediaConnector
+            connector = MediaConnector(self.media_service)
+            connectors[connector.name] = connector
+        return connectors
+
+    def catalog(self):
+        fragments, links = self.store.get_catalog()
+        if self.media_service:
+            from app.multimodal.connector import MediaConnector
+            connector = MediaConnector(self.media_service)
+            fragments = [fragment for fragment in fragments if fragment.store != connector.name]
+            fragments.append(connector.introspect())
+            links = compute_candidate_links(fragments)
+        return fragments, links
 
     def refresh_catalog(self) -> dict[str, int]:
+        # The media library is a virtual source, managed through /multimodal rather than /connections.
         connectors = load_connectors(self.store)
         stores, links = refresh_catalog(self.store, list(connectors.values()))
+        if self.media_service:
+            stores += 1
+            links = len(self.catalog()[1])
         return {"stores": stores, "links": links}
 
     def answer(self, question: str, emit=_noop) -> RunRecord:
@@ -38,8 +61,8 @@ class Pipeline:
             run.status = "planning"
             emit("status", {"status": "planning"})
 
-            fragments, links = self.store.get_catalog()
-            connectors = load_connectors(self.store)
+            fragments, links = self.catalog()
+            connectors = self.connectors()
             validator = Validator(fragments, connectors)
             planner = Planner(self.llm, validator)
 
@@ -63,6 +86,13 @@ class Pipeline:
 
             fusion = Fusion(self.llm)
             run.result = fusion.build(plan, aliases.get(final_alias, []), final_alias)
+            final_rows = aliases.get(final_alias, [])
+            matched_ids = {value for row in final_rows for key, value in row.items()
+                           if (key == "asset_id" or key.endswith(".asset_id")) and value}
+            evidence = {row.get("asset_id"): row for step in plan.steps
+                        if step.op == "semantic_search" for row in aliases.get(step.produces, [])
+                        if final_rows and (not matched_ids or row.get("asset_id") in matched_ids)}
+            run.result["media"] = list(evidence.values())
             emit("done", {"result": run.result, "metrics": run.metrics.model_dump()})
             run.status = "done"
         except Exception as exc:  # noqa: BLE001

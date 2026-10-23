@@ -134,8 +134,8 @@ There are **seven cooperating modules**, matching the project synopsis:
 6. **Fusion** — compiles rows into one attributed answer.
 7. **Evaluation** — runs a ground-truth query suite and scores correctness and latency.
 
-(Module 3 in the original synopsis was a multimodal indexing pipeline. It is **out of scope for
-this MVP**, which handles structured/text data only. See [§18](#18-limitations-and-future-work).)
+The multimodal indexing pipeline is now implemented as `app/multimodal/`. See
+[multimodal.md](multimodal.md) for extraction, models, storage, retrieval and API details.
 
 ---
 
@@ -807,12 +807,10 @@ there.
 
 ## 18. Limitations and future work
 
-Out of scope for this MVP, listed in the synopsis as future work:
+Remaining future work (multimodal retrieval is documented in [multimodal.md](multimodal.md)):
 
-- **Multimodal data** — images, audio, and video, with CLIP/sentence-transformer embeddings in
-  pgvector and Whisper transcription. The current engine is structured/text only.
-- **Oracle and MinIO connectors** — the connector interface is designed for them; only PostgreSQL
-  and MongoDB are implemented.
+- **Oracle connector** — PostgreSQL, MongoDB and the virtual media library are implemented;
+  MinIO object storage is available through the multimodal adapters.
 - **Embedding-based entity linking** — linking is currently heuristic + LLM-confirmed.
 - **Write operations** — the engine is read-only by construction.
 - **AI/cost-based query optimisation** — plans are executed as written; no cost model yet.

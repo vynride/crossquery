@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.multimodal.models import SearchRequest
+
 Operator = Literal[
     "scan",
     "filter",
@@ -16,6 +18,7 @@ Operator = Literal[
     "limit",
     "aggregate",
     "group_by",
+    "semantic_search",
 ]
 
 PredicateOp = Literal[
@@ -56,6 +59,7 @@ class Aggregation(BaseModel):
 
 
 class StepParams(BaseModel):
+    semantic: SearchRequest | None = None
     where: list[Predicate] = Field(default_factory=list)
     sort: list[SortKey] = Field(default_factory=list)
     limit: int | None = None

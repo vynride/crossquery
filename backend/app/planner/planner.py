@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pydantic import ValidationError as SchemaValidationError
+
 from app.models.catalog import CandidateLink, CatalogFragment
 from app.models.plan import Plan
 from app.planner.llm import LLMClient
@@ -34,6 +36,15 @@ Rules:
 - Prefer pushing filters into base steps. Use a join when the question spans stores.
 - fusion.summary controls whether a short narrative is written; keep it true unless the user asks
   for raw rows only.
+- If media:library/assets is present, retrieve images, audio transcripts, video frames and
+  documents using op="semantic_search" and params.semantic={"query":"...", "top_k":10,
+  "modalities":[], "entity_type":"claim", "entity_id":"CL-2024-00001", "min_score":0.0}.
+  entity_type/entity_id are optional exact metadata filters; set them when the question identifies
+  a particular claim. Media rows expose claim_no for joining to structured claims. Keep asset_id,
+  name, content_url and source in selected media columns. Join media to claims with claim_no.
+  Use a left join when compiling a complete case file so claims without media remain visible.
+  Do not request semantic_search from PostgreSQL or MongoDB. For media-only questions one
+  semantic_search step is sufficient. Never claim the media search is exhaustive: it is top-k.
 
 Example of chaining four sources (claims, policies, policyholders, notes) into one answer:
 
@@ -136,12 +147,12 @@ class Planner:
                     "Fix the plan and return a corrected JSON object."
                 )
             raw = self.llm.structured(SYSTEM_PROMPT, prompt, schema, name="plan_v1")
-            plan = normalize_plan(Plan.model_validate(raw))
-            plan.question = question
             try:
+                plan = normalize_plan(Plan.model_validate(raw))
+                plan.question = question
                 self.validator.validate(plan)
                 return plan, retries
-            except ValidationError as exc:
+            except (ValidationError, SchemaValidationError) as exc:
                 error = str(exc)
                 retries = attempt + 1
         raise ValidationError(error or "Plan failed validation")

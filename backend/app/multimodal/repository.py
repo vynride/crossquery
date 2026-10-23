@@ -108,7 +108,7 @@ class MediaRepository:
             )
             return result.rowcount == 1
 
-    def finish(self, asset_id: str, parts: list[IndexedPart]):
+    def finish(self, asset_id: str, parts: list[IndexedPart], sha256: str | None = None):
         if not parts:
             raise ValueError("No searchable content was extracted")
         for part in parts:
@@ -123,6 +123,8 @@ class MediaRepository:
             session.execute(delete(Segment).where(Segment.asset_id == asset_id))
             session.add_all([Segment(asset_id=asset_id, **part.model_dump()) for part in parts])
             asset.status, asset.error, asset.part_count = "ready", None, len(parts)
+            if sha256 is not None:
+                asset.sha256 = sha256
             asset.updated_at = now()
 
     def delete(self, asset_id: str):

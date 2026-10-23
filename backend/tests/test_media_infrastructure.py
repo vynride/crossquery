@@ -77,6 +77,12 @@ def test_real_minio_import_keeps_original_and_redis_worker(tmp_path, monkeypatch
         SimpleWorker([queue], connection=connection).work(burst=True)
         assert media.repository.get(uploaded["id"])["status"] == "ready"
         assert media.repository.get(imported["id"])["status"] == "ready"
+        import hashlib
+
+        assert (
+            media.repository.get(imported["id"])["sha256"]
+            == hashlib.sha256(b"collision evidence").hexdigest()
+        )
         assert media.search(SearchRequest(query="crash"))["hits"]
         media.delete(imported["id"])
         assert storage.client.stat_object(bucket, imported_key).size == 18

@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.connectors.registry import build_connector, load_connectors
+from app.connectors.registry import build_connector
 from app.evaluation.harness import EvaluationHarness, load_suite
 from app.models.catalog import DataSourceInfo
 from app.models.plan import Plan
@@ -96,7 +96,7 @@ def delete_connection(request: Request, ds_id: int) -> dict[str, bool]:
 
 @router.get("/catalog")
 def get_catalog(request: Request) -> dict[str, Any]:
-    fragments, links = _store(request).get_catalog()
+    fragments, links = _pipeline(request).catalog()
     return {
         "datasources": [_ds_info(ds).model_dump() for ds in _store(request).list_datasources()],
         "stores": [fragment.model_dump() for fragment in fragments],
@@ -146,7 +146,7 @@ def get_query(request: Request, run_id: str) -> dict[str, Any]:
 @router.post("/plan/explain")
 def explain_plan(request: Request, body: ExplainIn) -> dict[str, Any]:
     plan = Plan.model_validate(body.plan)
-    connectors = load_connectors(_store(request))
+    connectors = _pipeline(request).connectors()
     steps = []
     for step in plan.steps:
         if step.depends_on:

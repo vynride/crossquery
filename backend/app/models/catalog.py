@@ -13,7 +13,7 @@ class AttributeInfo(BaseModel):
 
 class EntityInfo(BaseModel):
     name: str
-    kind: Literal["table", "collection"] = "table"
+    kind: Literal["table", "collection", "media"] = "table"
     row_estimate: int | None = None
     attributes: list[AttributeInfo] = Field(default_factory=list)
 

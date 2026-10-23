@@ -5,10 +5,10 @@ plain-English question into a validated, read-only execution plan; a
 deterministic engine runs it across the connected databases and fuses the
 results into one source-attributed answer.
 
-> **Current scope (MVP):** PostgreSQL + MongoDB, structured/text data only.
-> Oracle, MinIO, embeddings and multimodal (image/audio/video) retrieval are
-> planned for later versions. See `synopsis.md` for the full project vision and
-> `docs/plan-spec.md` for the design record.
+> **Current scope:** PostgreSQL + MongoDB federation and local multimodal retrieval over images,
+> audio, video and documents. MinIO, pgvector and Redis adapters are available.
+> See [multimodal setup and API](docs/multimodal.md) for local inference and indexing.
+> Oracle, semantic schema linking and production security remain future work.
 
 ## How it works
 
@@ -44,6 +44,7 @@ DESIGN.md   UI design tokens (Mistral-inspired; source of truth for the frontend
 - Docker + Docker Compose
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
 - Node.js 20+ and npm
+- FFmpeg + ffprobe for audio/video extraction
 
 ## Quick start
 
@@ -63,13 +64,13 @@ DESIGN.md   UI design tokens (Mistral-inspired; source of truth for the frontend
 3. **Generate the dataset** (seeds both stores and writes ground truth):
 
    ```bash
-   cd backend && uv sync && uv run python ../dataset/generate.py --seed 7
+   cd backend && uv sync --extra multimodal && uv run --extra multimodal python ../dataset/generate.py --seed 7
    ```
 
 4. **Run the backend** (port 8000):
 
    ```bash
-   cd backend && uv run uvicorn app.main:app --reload
+   cd backend && uv run --extra multimodal uvicorn app.main:app --reload
    ```
 
    On first start the catalog is introspected automatically. You can also

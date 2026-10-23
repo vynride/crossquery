@@ -118,6 +118,8 @@ class MediaService:
         asset = self.repository.get(asset_id)
         try:
             path = self.storage.path(asset["object_key"])
+            with path.open("rb") as source:
+                fingerprint = hashlib.file_digest(source, "sha256").hexdigest()
             with TemporaryDirectory(prefix="crossquery-media-") as workspace:
                 extracted = self.extractor.extract(path, asset["modality"], Path(workspace))
                 parts = []
@@ -142,7 +144,7 @@ class MediaService:
                                 **position,
                             )
                         )
-                self.repository.finish(asset_id, parts)
+                self.repository.finish(asset_id, parts, sha256=fingerprint)
         except Exception as exc:  # noqa: BLE001 -- persist adapter/model failures for retry
             self.repository.transition(asset_id, "failed", str(exc)[:2000])
 
@@ -166,7 +168,7 @@ class MediaService:
             object_key=key,
             source=self.storage.source(key),
             size=stat.size,
-            sha256=stat.etag,
+            sha256="",
             managed=False,
             entity_type=entity_type,
             entity_id=entity_id,

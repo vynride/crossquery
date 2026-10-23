@@ -104,6 +104,13 @@ class Validator:
         if step.op not in connector.capabilities():
             raise ValidationError(f"Store {step.store!r} does not support op {step.op!r}")
 
+        if step.op == "semantic_search":
+            if step.params.semantic is None or step.depends_on:
+                raise ValidationError("semantic_search requires params.semantic and no depends_on")
+            if (step.params.where or step.params.sort or step.params.limit is not None
+                    or step.params.group_by or step.params.aggregations):
+                raise ValidationError("Use params.semantic filters and top_k for semantic_search")
+
         if step.depends_on:
             schema: set[str] = set()
             for dep in step.depends_on:

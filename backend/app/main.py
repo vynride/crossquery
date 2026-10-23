@@ -10,6 +10,8 @@ from app.api.routes import router
 from app.catalog.store import CatalogStore
 from app.config import get_settings
 from app.connectors.registry import ensure_defaults
+from app.multimodal.routes import router as media_router
+from app.multimodal.service import MediaService
 from app.pipeline import Pipeline, RunManager
 from app.planner.llm import LLMClient
 
@@ -22,7 +24,9 @@ async def lifespan(app: FastAPI):
     ensure_defaults(store)
 
     llm = LLMClient(settings)
-    pipeline = Pipeline(store, llm)
+    media_service = MediaService(settings)
+    media_service.start()
+    pipeline = Pipeline(store, llm, media_service)
     run_manager = RunManager(pipeline)
 
     app.state.settings = settings
@@ -30,12 +34,16 @@ async def lifespan(app: FastAPI):
     app.state.llm = llm
     app.state.pipeline = pipeline
     app.state.run_manager = run_manager
+    app.state.media_service = media_service
 
     fragments, _ = store.get_catalog()
     if not any(fragment.entities for fragment in fragments):
         threading.Thread(target=pipeline.refresh_catalog, daemon=True).start()
 
-    yield
+    try:
+        yield
+    finally:
+        media_service.close()
 
 
 app = FastAPI(title="CrossQuery", version="0.1.0", lifespan=lifespan)
@@ -50,3 +58,4 @@ app.add_middleware(
 )
 
 app.include_router(router)
+app.include_router(media_router)
