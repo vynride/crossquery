@@ -20,14 +20,16 @@ Rules:
 - `depends_on` lists `produces` aliases (the output names), NEVER step `id`s.
 - For "how many" / "count" / "total" questions use an `aggregate` step with func `count`
   (column=null for count(*)) — never return the raw rows.
-- Cross-store relationships are expressed as joins between the `produces` aliases of two steps.
-- `left`/`right` of a join use the form "<alias>.<column>".
+- Cross-store relationships are expressed as joins or lookups between the `produces` aliases of two steps.
+- `left`/`right` of a join or lookup use the form "<alias>.<column>". Set `op` to `lookup` for
+  lookup semantics (the same deterministic engine-side key matching).
 - JOIN CHAINING: to combine more than two sources, chain joins. A later join MUST use the
   `produces` alias of an earlier join as one side. Every step's output must contribute to the
   final result; never leave a step disconnected from the join tree. The final answer is the one
   alias that no join consumes.
 - Supported ops: scan, filter, project, sort, limit, aggregate, group_by.
-- Predicate ops: eq, ne, gt, gte, lt, lte, in, contains, starts_with, is_null.
+- Predicate ops: eq, ne, gt, gte, lt, lte, in, contains, starts_with, is_null; nested `and`,
+  `or`, and `not` use a `predicates` array.
 - Aggregation funcs: count, sum, avg, min, max (set column=null for count(*)).
 - Prefer pushing filters into base steps. Use a join when the question spans stores.
 - fusion.summary controls whether a short narrative is written; keep it true unless the user asks

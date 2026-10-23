@@ -29,15 +29,19 @@ PredicateOp = Literal[
     "contains",
     "starts_with",
     "is_null",
+    "and",
+    "or",
+    "not",
 ]
 
 AggFunc = Literal["count", "sum", "avg", "min", "max"]
 
 
 class Predicate(BaseModel):
-    column: str
+    column: str | None = None
     op: PredicateOp
     value: Any = None
+    predicates: list["Predicate"] = Field(default_factory=list)
 
 
 class SortKey(BaseModel):
@@ -73,8 +77,13 @@ class Step(BaseModel):
 class Join(BaseModel):
     left: str
     right: str
-    type: Literal["inner", "left"] = "inner"
+    type: Literal["inner", "left"] | None = None
+    op: Literal["join", "lookup"] = "join"
     produces: str
+
+    @property
+    def resolved_type(self) -> Literal["inner", "left"]:
+        return self.type or ("left" if self.op == "lookup" else "inner")
 
 
 class Fusion(BaseModel):

@@ -226,7 +226,7 @@ class Executor:
             step_id=f"join:{join.produces}",
             op="join",
             store="engine",
-            entity=f"{join.left} = {join.right}",
+            entity=f"{join.op}: {join.left} = {join.right}",
             status="running",
         )
         self._emit("step_started", trace.model_dump())
@@ -238,12 +238,12 @@ class Executor:
             aliases.get(right_alias, []),
             join.left,
             join.right,
-            join.type,
+            join.resolved_type,
         )
         aliases[join.produces] = merged
         trace.row_count = len(merged)
         trace.elapsed_ms = (time.perf_counter() - started) * 1000
         trace.status = "done"
-        trace.native_query = f"hash join on {join.left} = {join.right} ({join.type})"
+        trace.native_query = f"{join.op} on {join.left} = {join.right} ({join.resolved_type})"
         traces.append(trace)
         self._emit("step_finished", trace.model_dump())

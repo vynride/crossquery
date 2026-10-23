@@ -107,6 +107,13 @@ class MongoConnector(BaseConnector):
     def _predicate(self, pred: Predicate) -> dict[str, Any]:
         op = pred.op
         value = pred.value
+        if op in ("and", "or"):
+            key = "$and" if op == "and" else "$or"
+            return {key: [self._predicate(child) for child in pred.predicates]}
+        if op == "not":
+            return {"$nor": [self._predicate(pred.predicates[0])]}
+        if pred.column is None:
+            raise ConnectorError(f"Predicate {op!r} requires a column")
         if op == "eq":
             return {pred.column: value}
         if op == "ne":
@@ -173,16 +180,13 @@ class MongoConnector(BaseConnector):
     def explain(self, step: Step) -> str:
         if step.op in ("aggregate", "group_by"):
             return f"db.{step.entity}.aggregate({self._pipeline(step)})"
-        parts = [f"db.{step.entity}.find({self._filter(step) or '{}'}", str(self._projection(step))]
+        query = f"db.{step.entity}.find({self._filter(step) or '{}'}, {self._projection(step)})"
         if step.params.sort:
-            parts.append(
-                "sort={"
-                + ", ".join(f'"{k.column}": {1 if k.direction == "asc" else -1}' for k in step.params.sort)
-                + "}"
-            )
+            sort = ", ".join(f'"{k.column}": {1 if k.direction == "asc" else -1}' for k in step.params.sort)
+            query += f".sort({{{sort}}})"
         if step.params.limit is not None:
-            parts.append(f"limit={step.params.limit}")
-        return ", ".join(parts) + ")"
+            query += f".limit({step.params.limit})"
+        return query
 
     def fetch(self, step: Step) -> QueryResult:
         started = time.perf_counter()

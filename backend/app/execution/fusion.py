@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.models.plan import Plan
+from app.execution.operators import apply_sort
+from app.models.plan import Plan, SortKey, contributing_aliases, split_ref
 from app.planner.llm import LLMClient, LLMNotConfigured
 
 _MAX_SUMMARY_ROWS = 20
@@ -12,21 +13,7 @@ _MAX_SUMMARY_ROWS = 20
 def _display_columns(rows: list[dict[str, Any]], plan: Plan) -> list[str]:
     if not rows:
         return []
-    stripped: dict[str, list[str]] = {}
-    for key in rows[0]:
-        short = key.split(".", 1)[1] if "." in key else key
-        stripped.setdefault(short, []).append(key)
-    display: list[str] = []
-    for keys in stripped.values():
-        display.extend(keys if len(keys) > 1 else keys[:1])
-    return display
-
-
-def _alias_sources(plan: Plan) -> dict[str, str]:
-    mapping: dict[str, str] = {}
-    for step in plan.steps:
-        mapping[step.produces] = step.store
-    return mapping
+    return list(rows[0].keys())
 
 
 class Fusion:
@@ -36,9 +23,48 @@ class Fusion:
     def build(
         self, plan: Plan, rows: list[dict[str, Any]], final_alias: str
     ) -> dict[str, Any]:
-        sources = sorted({step.store for step in plan.steps})
+        if plan.fusion.order_by:
+            rows = apply_sort(rows, [SortKey(column=plan.fusion.order_by)])
+        contributing = contributing_aliases(plan)
+        sources = sorted({step.store for step in plan.steps if step.produces in contributing})
         columns = _display_columns(rows, plan)
-        summary = self._summary(plan, rows, sources)
+        summary = self._summary(plan, rows, sources) if plan.fusion.format == "report" else ""
+        steps = {step.produces: step for step in plan.steps}
+        joins = {join.produces: join for join in plan.joins}
+        alias_sources: dict[str, set[str]] = {}
+
+        def sources_for(alias: str) -> set[str]:
+            if alias in alias_sources:
+                return alias_sources[alias]
+            if alias in steps:
+                step = steps[alias]
+                values = {step.store} if not step.depends_on else set().union(
+                    *(sources_for(dep) for dep in step.depends_on)
+                )
+            elif alias in joins:
+                join = joins[alias]
+                values = set().union(
+                    sources_for(split_ref(join.left)[0]),
+                    sources_for(split_ref(join.right)[0]),
+                )
+            else:
+                values = set()
+            alias_sources[alias] = values
+            return values
+
+        for alias in contributing:
+            sources_for(alias)
+        column_sources: dict[str, list[str]] = {}
+        for column in columns:
+            alias = column.partition(".")[0] if "." in column else None
+            source = alias_sources.get(alias, set()) if alias else set()
+            if source:
+                column_sources[column] = sorted(source)
+            else:
+                matching = {src for join in plan.joins for ref in (join.left, join.right)
+                            if split_ref(ref)[1] == column
+                            for src in alias_sources.get(split_ref(ref)[0], set())}
+                column_sources[column] = sorted(matching or set(sources))
         return {
             "question": plan.question,
             "intent": plan.intent,
@@ -46,6 +72,7 @@ class Fusion:
             "sources": sources,
             "final_alias": final_alias,
             "columns": columns,
+            "column_sources": column_sources if plan.fusion.attribution else {},
             "rows": rows,
             "row_count": len(rows),
             "attribution": plan.fusion.attribution,

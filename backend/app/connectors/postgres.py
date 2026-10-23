@@ -9,6 +9,8 @@ from sqlalchemy import (
     MetaData,
     Table,
     and_,
+    not_,
+    or_,
     create_engine,
     func,
     inspect,
@@ -124,9 +126,17 @@ class PostgresConnector(BaseConnector):
         return Table(entity, meta, autoload_with=self.engine, schema="public")
 
     def _predicate(self, table: Table, pred: Predicate) -> Any:
-        col = table.c[pred.column]
         op = pred.op
         value = pred.value
+        if op == "and":
+            return and_(*(self._predicate(table, child) for child in pred.predicates))
+        if op == "or":
+            return or_(*(self._predicate(table, child) for child in pred.predicates))
+        if op == "not":
+            return not_(self._predicate(table, pred.predicates[0]))
+        if pred.column is None:
+            raise ConnectorError(f"Predicate {op!r} requires a column")
+        col = table.c[pred.column]
         if op == "eq":
             return col == value
         if op == "ne":

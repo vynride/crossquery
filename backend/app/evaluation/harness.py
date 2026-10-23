@@ -74,6 +74,7 @@ class EvaluationHarness:
         results: list[dict[str, Any]] = []
         for entry in suite:
             run = self.pipeline.answer(entry["question"])
+            self.pipeline.persist(run)
             rows = (run.result or {}).get("rows", []) if run.status == "done" else []
             score = score_entry(entry, rows) if run.status == "done" else 0.0
             results.append(

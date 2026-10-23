@@ -82,6 +82,10 @@ class Pipeline:
             execution_ms=run.metrics.execution_ms,
             subquery_count=run.metrics.subquery_count,
             total_rows=run.metrics.total_rows,
+            result=run.result,
+            traces=[trace.model_dump() for trace in run.traces],
+            retries=run.metrics.retries,
+            valid=run.metrics.valid,
         )
 
 

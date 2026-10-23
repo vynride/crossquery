@@ -49,6 +49,19 @@ def _compare(value: Any, pred: Predicate) -> bool:
     return False
 
 
+def _matches(row: dict[str, Any], pred: Predicate) -> bool:
+    if pred.op == "and":
+        return bool(pred.predicates) and all(_matches(row, child) for child in pred.predicates)
+    if pred.op == "or":
+        return any(_matches(row, child) for child in pred.predicates)
+    if pred.op == "not":
+        return len(pred.predicates) == 1 and not _matches(row, pred.predicates[0])
+    if pred.column is None:
+        return False
+    value, found = resolve(row, pred.column)
+    return found and _compare(value, pred)
+
+
 def apply_filter(rows: list[dict[str, Any]], predicates: list[Predicate]) -> list[dict[str, Any]]:
     if not predicates:
         return rows
@@ -56,8 +69,7 @@ def apply_filter(rows: list[dict[str, Any]], predicates: list[Predicate]) -> lis
     for row in rows:
         keep = True
         for pred in predicates:
-            value, found = resolve(row, pred.column)
-            if not found or not _compare(value, pred):
+            if not _matches(row, pred):
                 keep = False
                 break
         if keep:

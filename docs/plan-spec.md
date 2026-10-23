@@ -41,10 +41,13 @@ The LLM emits a **normalized relational-algebra operator tree**, not native quer
 compiles operators into native SQL / Mongo syntax. This keeps plans store-agnostic, validatable,
 and visualizable.
 
-**Operators:** `scan`, `filter`, `project`, `sort`, `limit`, `aggregate`, `group_by`, `join`, `lookup`.
+**Operators:** `scan`, `filter`, `project`, `sort`, `limit`, `aggregate`, `group_by`; cross-source
+`join` and `lookup` nodes are represented in the plan's top-level `joins` list. A join entry's
+`op` is `join` (default) or `lookup`; both use deterministic engine-side key matching. A lookup
+defaults to left-outer semantics; either operation can specify `type` as `inner` or `left`.
 
 **Predicates:** `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `starts_with`, `is_null`,
-plus boolean `and` / `or` / `not`.
+plus nested boolean `and` / `or` / `not` expressions using a `predicates` array.
 
 Cross-store `join` and `lookup` are executed by the engine in Python (fetch per store, hash-join on
 declared keys), never pushed to a store.
@@ -94,6 +97,7 @@ Versioned Pydantic model, shared with the frontend (generated TS types).
   ],
   "joins": [
     {
+      "op": "join",
       "left": "claims_rows.claim_no",
       "right": "notes_rows.claim_no",
       "type": "left",
@@ -113,6 +117,8 @@ Versioned Pydantic model, shared with the frontend (generated TS types).
 - `joins` are cross-store edges keyed on `produces` aliases.
 - `fusion.summary: true` enables the short LLM narrative (grounded strictly in returned rows).
 - `fusion.attribution: true` requires every rendered value to carry its source store.
+- `fusion.format: "table"` returns rows without the narrative summary; `"report"` includes it.
+- `fusion.order_by` sorts the final rows by the named column in ascending order.
 
 ## 5. Connector interface
 

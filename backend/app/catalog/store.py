@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, create_engine, select
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, create_engine, inspect, select, text
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -85,12 +85,16 @@ class Run(Base):
     question: Mapped[str] = mapped_column(String(2000))
     status: Mapped[str] = mapped_column(String(50), default="pending")
     plan_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    traces_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     planning_ms: Mapped[float] = mapped_column(Float, default=0.0)
     execution_ms: Mapped[float] = mapped_column(Float, default=0.0)
     subquery_count: Mapped[int] = mapped_column(Integer, default=0)
     total_rows: Mapped[int] = mapped_column(Integer, default=0)
+    retries: Mapped[int] = mapped_column(Integer, default=0)
+    valid: Mapped[bool] = mapped_column(default=False)
 
 
 class CatalogStore:
@@ -100,6 +104,17 @@ class CatalogStore:
 
     def init_db(self) -> None:
         Base.metadata.create_all(self.engine)
+        columns = {column["name"] for column in inspect(self.engine).get_columns("runs")}
+        additions = {
+            "result_json": "JSON",
+            "traces_json": "JSON",
+            "retries": "INTEGER NOT NULL DEFAULT 0",
+            "valid": "BOOLEAN NOT NULL DEFAULT FALSE",
+        }
+        with self.engine.begin() as connection:
+            for name, sql_type in additions.items():
+                if name not in columns:
+                    connection.execute(text(f"ALTER TABLE runs ADD COLUMN {name} {sql_type}"))
 
     def session(self) -> Session:
         return self._session_factory()
@@ -244,6 +259,10 @@ class CatalogStore:
         execution_ms: float,
         subquery_count: int,
         total_rows: int,
+        result: dict[str, Any] | None = None,
+        traces: list[dict[str, Any]] | None = None,
+        retries: int = 0,
+        valid: bool = False,
     ) -> None:
         with self.session() as session:
             run = Run(
@@ -251,11 +270,15 @@ class CatalogStore:
                 question=question,
                 status=status,
                 plan_json=plan,
+                result_json=result,
+                traces_json=traces,
                 error=error,
                 planning_ms=planning_ms,
                 execution_ms=execution_ms,
                 subquery_count=subquery_count,
                 total_rows=total_rows,
+                retries=retries,
+                valid=valid,
             )
             session.merge(run)
             session.commit()

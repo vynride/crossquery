@@ -128,15 +128,15 @@ def get_query(request: Request, run_id: str) -> dict[str, Any]:
             "status": persisted.status,
             "plan": persisted.plan_json,
             "validation_error": None,
-            "traces": [],
-            "result": None,
+            "traces": persisted.traces_json or [],
+            "result": persisted.result_json,
             "metrics": {
                 "planning_ms": persisted.planning_ms,
                 "execution_ms": persisted.execution_ms,
                 "subquery_count": persisted.subquery_count,
                 "total_rows": persisted.total_rows,
-                "retries": 0,
-                "valid": persisted.status == "done",
+                "retries": persisted.retries,
+                "valid": persisted.valid,
             },
             "error": persisted.error,
         }
@@ -161,7 +161,7 @@ def explain_plan(request: Request, body: ExplainIn) -> dict[str, Any]:
         {
             "id": f"join:{join.produces}",
             "produces": join.produces,
-            "native_query": f"hash join {join.left} = {join.right} ({join.type})",
+            "native_query": f"{join.op} {join.left} = {join.right} ({join.resolved_type})",
         }
         for join in plan.joins
     ]

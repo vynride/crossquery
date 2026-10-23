@@ -216,7 +216,16 @@ class Validator:
 
     def _refs(self, step: Step) -> list[str]:
         refs: list[str] = []
-        refs += [pred.column for pred in step.params.where]
+        def predicate_refs(pred):
+            if pred.op in ("and", "or", "not"):
+                if not pred.predicates or (pred.op == "not" and len(pred.predicates) != 1):
+                    raise ValidationError(f"Invalid {pred.op} predicate arity")
+                return [ref for child in pred.predicates for ref in predicate_refs(child)]
+            if pred.column is None:
+                raise ValidationError(f"Predicate {pred.op!r} requires a column")
+            return [pred.column]
+
+        refs += [ref for pred in step.params.where for ref in predicate_refs(pred)]
         refs += [key.column for key in step.params.sort]
         refs += list(step.params.group_by)
         refs += [agg.column for agg in step.params.aggregations if agg.column]

@@ -290,8 +290,12 @@ Filters use a fixed set of **predicates**:
 | `contains` | case-insensitive substring |
 | `starts_with` | case-insensitive prefix |
 | `is_null` | value is missing |
+| `and`, `or`, `not` | combine nested predicates via a `predicates` list |
 
 Aggregations are `count`, `sum`, `avg`, `min`, `max`. A `count` with `column: null` counts rows.
+
+Cross-source `join` and `lookup` nodes are expressed in the top-level `joins` list. Both use
+deterministic engine-side key matching; lookup is labeled separately in traces and the plan view.
 
 ### 7.2 The document
 
