@@ -9,14 +9,26 @@ import type {
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      ...(init?.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...(init?.headers ?? {}),
+    },
     cache: "no-store",
   });
   if (!response.ok) {
-    const detail = await response.text();
+    const body = await response.text();
+    let detail = body;
+    try {
+      const parsed = JSON.parse(body);
+      detail = typeof parsed.detail === "string" ? parsed.detail : body;
+    } catch {
+      // Some upstream failures return plain text rather than a JSON error body.
+    }
     throw new Error(detail || `Request failed: ${response.status}`);
   }
   return (await response.json()) as T;
@@ -24,8 +36,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   connections: () => request<DataSourceInfo[]>("/connections"),
-  addConnection: (body: { name: string; kind: string; config: Record<string, unknown> }) =>
-    request<DataSourceInfo>("/connections", { method: "POST", body: JSON.stringify(body) }),
+  addConnection: (body: {
+    name: string;
+    kind: string;
+    config: Record<string, unknown>;
+  }) =>
+    request<DataSourceInfo>("/connections", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   testConnection: (id: number) =>
     request<{ ok: boolean }>(`/connections/${id}/test`, { method: "POST" }),
   deleteConnection: (id: number) =>
@@ -33,7 +52,9 @@ export const api = {
 
   catalog: () => request<CatalogResponse>("/catalog"),
   refreshCatalog: () =>
-    request<{ stores: number; links: number }>("/catalog/refresh", { method: "POST" }),
+    request<{ stores: number; links: number }>("/catalog/refresh", {
+      method: "POST",
+    }),
 
   submitQuery: (question: string) =>
     request<{ run_id: string }>("/query", {
@@ -49,7 +70,10 @@ export const api = {
     }>("/plan/explain", { method: "POST", body: JSON.stringify({ plan }) }),
 
   evaluationSummary: () =>
-    request<{ running: boolean; report: EvalReport | null }>("/evaluation/summary"),
-  runEvaluation: () => request<{ status: string }>("/evaluation/run", { method: "POST" }),
+    request<{ running: boolean; report: EvalReport | null }>(
+      "/evaluation/summary",
+    ),
+  runEvaluation: () =>
+    request<{ status: string }>("/evaluation/run", { method: "POST" }),
   evaluationRuns: () => request<EvaluationRun[]>("/evaluation/runs"),
 };

@@ -28,3 +28,7 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Browser test output
+frontend/test-results/
+frontend/playwright-report/

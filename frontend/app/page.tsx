@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { DataTable } from "@/components/data-table";
+import { MediaEvidenceGrid } from "@/components/media-evidence";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,9 +23,13 @@ const EXAMPLES = [
   "List the policy IDs of all active policies.",
   "Find all claims whose adjuster notes mention fraud.",
   "List the distinct email addresses that appear as correspondence senders.",
+  "Find accident photos and recorded statements for claim CL-2024-00001.",
 ];
 
-const STATUS_VARIANT: Record<string, "pending" | "running" | "done" | "failed"> = {
+const STATUS_VARIANT: Record<
+  string,
+  "pending" | "running" | "done" | "failed"
+> = {
   idle: "pending",
   pending: "pending",
   planning: "running",
@@ -38,7 +43,8 @@ export default function AskPage() {
   const [question, setQuestion] = useState(EXAMPLES[0]);
   const { status, runId, plan, traces, result, metrics, error, run } =
     useQueryRun();
-  const busy = status === "planning" || status === "validating" || status === "executing";
+  const busy =
+    status === "planning" || status === "validating" || status === "executing";
 
   return (
     <div className="flex flex-col gap-8">
@@ -51,8 +57,8 @@ export default function AskPage() {
         </h1>
         <p className="mt-3 max-w-2xl text-slate">
           CrossQuery compiles your question into a validated, read-only plan,
-          runs it across PostgreSQL and MongoDB, and fuses the result into one
-          attributed answer.
+          runs it across PostgreSQL, MongoDB and your media library, and fuses
+          the result into one attributed answer.
         </p>
       </section>
 
@@ -105,7 +111,9 @@ export default function AskPage() {
 
       {error && (
         <Card className="border-failed/40 bg-failed/5">
-          <CardContent className="pt-6 text-sm text-failed">{error}</CardContent>
+          <CardContent className="pt-6 text-sm text-failed">
+            {error}
+          </CardContent>
         </Card>
       )}
 
@@ -146,8 +154,14 @@ export default function AskPage() {
       {metrics && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {[
-            { label: "Planning", value: `${metrics.planning_ms.toFixed(0)} ms` },
-            { label: "Execution", value: `${metrics.execution_ms.toFixed(0)} ms` },
+            {
+              label: "Planning",
+              value: `${metrics.planning_ms.toFixed(0)} ms`,
+            },
+            {
+              label: "Execution",
+              value: `${metrics.execution_ms.toFixed(0)} ms`,
+            },
             { label: "Sub-queries", value: metrics.subquery_count },
             { label: "Rows", value: metrics.total_rows },
           ].map((stat) => (
@@ -182,7 +196,19 @@ export default function AskPage() {
                 {result.summary}
               </p>
             )}
-              <DataTable columns={result.columns} rows={result.rows} columnSources={result.column_sources} />
+            <DataTable
+              columns={result.columns}
+              rows={result.rows}
+              columnSources={result.column_sources}
+            />
+            {!!result.media?.length && (
+              <section className="flex flex-col gap-3">
+                <h2 className="font-display text-2xl text-ink">
+                  Supporting evidence
+                </h2>
+                <MediaEvidenceGrid items={result.media} />
+              </section>
+            )}
           </CardContent>
         </Card>
       )}

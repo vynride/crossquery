@@ -1,8 +1,15 @@
+import type { MediaEvidence, MediaSearch } from "./media-types";
+
 export type Predicate = { column: string; op: string; value: unknown };
 export type SortKey = { column: string; direction: "asc" | "desc" };
-export type Aggregation = { func: string; column: string | null; alias: string };
+export type Aggregation = {
+  func: string;
+  column: string | null;
+  alias: string;
+};
 
 export type StepParams = {
+  semantic?: MediaSearch | null;
   where: Predicate[];
   sort: SortKey[];
   limit: number | null;
@@ -65,6 +72,7 @@ export type RunMetrics = {
 };
 
 export type FusionResult = {
+  media?: MediaEvidence[];
   question: string;
   intent: string;
   summary: string;

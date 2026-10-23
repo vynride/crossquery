@@ -186,3 +186,21 @@ profile and seed the original synthetic stores with `dataset/generate.py` before
 - [pgvector SQLAlchemy support](https://github.com/pgvector/pgvector-python)
 - [RQ queues and workers](https://python-rq.org/docs/)
 - [Pinned MinIO source release](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
+
+Frontend checks (after the backend gate succeeds):
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium
+npm run lint
+npx tsc --noEmit
+npm run build
+npm run test:e2e
+```
+
+The local dev/build scripts explicitly use Next.js's Webpack mode to avoid the Turbopack CSS
+worker permission failure on this host. Browser tests start or reuse the local API and dashboard,
+exercise uploads/search/reindex/removal, reference-image retrieval, invalid uploads, a fused SSE
+answer, and mobile layout. They create isolated test assets and remove them after each test.
+Screenshots and traces are written to ignored `frontend/test-results/`.

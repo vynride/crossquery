@@ -16,7 +16,7 @@ const jetbrains = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "CrossQuery",
   description:
-    "Natural-language querying across heterogeneous stores. Ask once; the engine plans, validates and executes across PostgreSQL and MongoDB.",
+    "Natural-language querying across PostgreSQL, MongoDB and a local multimodal evidence library.",
 };
 
 export default function RootLayout({
@@ -43,7 +43,7 @@ export default function RootLayout({
                 </span>
               </span>
               <span>
-                Read-only federation across PostgreSQL and MongoDB. Plans are
+                Read-only federation across databases and media. Plans are
                 validated before execution.
               </span>
             </div>
