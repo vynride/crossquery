@@ -1,4 +1,24 @@
-# CrossQuery
+<p align="center">
+  <img src="frontend/public/logo.svg" alt="CrossQuery" width="88" height="88" />
+</p>
+
+<h1 align="center">CrossQuery</h1>
+
+<p align="center">
+  <em>One question, every data source.</em>
+</p>
+
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-fa520f?style=flat-square" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=nextdotjs&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" />
+  <img alt="MongoDB" src="https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white" />
+  <img alt="MinIO" src="https://img.shields.io/badge/MinIO-S3-C72E49?style=flat-square&logo=minio&logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" />
+</p>
+
+---
 
 Ask a plain-English question across PostgreSQL, MongoDB and media stored in connected MinIO/S3
 buckets. CrossQuery generates a validated, read-only plan, executes database queries and semantic
