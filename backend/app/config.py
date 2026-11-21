@@ -11,9 +11,20 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # "openai" (any OpenAI-compatible endpoint) or "bedrock" (Amazon Bedrock Converse API).
+    llm_provider: str = "openai"
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-5.6"
+    llm_max_tokens: int = 8192
+
+    # Bedrock auth: either a Bedrock API key (bearer token) or IAM credentials. Anything left
+    # blank falls back to the standard AWS credential chain (env vars, ~/.aws, instance role).
+    aws_region: str = "us-west-2"
+    aws_bearer_token_bedrock: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_session_token: str = ""
 
     catalog_database_url: str = "postgresql+psycopg://insurance:insurance@localhost:55432/catalog"
 

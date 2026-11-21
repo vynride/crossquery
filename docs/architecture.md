@@ -845,7 +845,10 @@ Everything is environment-driven (`.env` at the repo root; see `.env.example`):
 
 | Variable | Meaning |
 |---|---|
-| `OPENAI_API_KEY` | the LLM key (required for the planner) |
+| `LLM_PROVIDER` | `openai` (OpenAI-compatible) or `bedrock` (Bedrock Converse API) |
+| `LLM_MAX_TOKENS` | max output tokens per LLM call (default 8192) |
+| `AWS_REGION`, `AWS_BEARER_TOKEN_BEDROCK` / `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Bedrock region and credentials |
+| `OPENAI_API_KEY` | the LLM key (required for the planner with `LLM_PROVIDER=openai`) |
 | `OPENAI_BASE_URL` | OpenAI-compatible endpoint |
 | `LLM_MODEL` | model id |
 | `CATALOG_DATABASE_URL` | the catalog database |

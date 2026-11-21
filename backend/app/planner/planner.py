@@ -4,7 +4,7 @@ from pydantic import ValidationError as SchemaValidationError
 
 from app.models.catalog import CandidateLink, CatalogFragment
 from app.models.plan import Plan
-from app.planner.llm import LLMClient
+from app.planner.llm import LLMClient, LLMInvalidJSON
 from app.planner.validator import ValidationError, Validator
 
 MAX_CORRECTIONS = 2
@@ -146,13 +146,13 @@ class Planner:
                     f"\n\nThe previous plan failed validation with this error:\n{error}\n"
                     "Fix the plan and return a corrected JSON object."
                 )
-            raw = self.llm.structured(SYSTEM_PROMPT, prompt, schema, name="plan_v1")
             try:
+                raw = self.llm.structured(SYSTEM_PROMPT, prompt, schema, name="plan_v1")
                 plan = normalize_plan(Plan.model_validate(raw))
                 plan.question = question
                 self.validator.validate(plan)
                 return plan, retries
-            except (ValidationError, SchemaValidationError) as exc:
+            except (ValidationError, SchemaValidationError, LLMInvalidJSON) as exc:
                 error = str(exc)
                 retries = attempt + 1
         raise ValidationError(error or "Plan failed validation")

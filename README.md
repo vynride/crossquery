@@ -73,6 +73,8 @@ FFmpeg and ffprobe. CPU inference has been verified with Python 3.13.
    ```
 
    Set `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `LLM_MODEL` for Ask and structured evaluation.
+   To use Amazon Bedrock instead, set `LLM_PROVIDER=bedrock`, `AWS_REGION`, `LLM_MODEL` (for
+   example `openai.gpt-oss-120b-1:0`) and either `AWS_BEARER_TOKEN_BEDROCK` or IAM access keys.
    Direct media discovery, indexing and search use local models and do not require that key.
 
 2. **Start the local stores.**
