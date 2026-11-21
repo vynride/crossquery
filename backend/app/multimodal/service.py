@@ -13,6 +13,10 @@ from app.multimodal.repository import MediaRepository
 from app.multimodal.sources import SourceManager
 from app.multimodal.storage import LocalStorage, MinioStorage
 
+# Minimum cosine similarity for a hit to count in rank fusion, per embedding space.
+# MiniLM text similarities below this are effectively unrelated.
+_MIN_FUSION_SCORE = {"text": 0.3}
+
 
 class MediaService:
     def __init__(self, settings, repository=None, inference=None, storage=None):
@@ -271,9 +275,11 @@ class MediaService:
                     )
                 if hit["score"] > entry["score"]:
                     entry.update({k: v for k, v in hit.items() if k != "asset"})
-                if asset_id not in seen:
+                if asset_id not in seen and hit["score"] >= _MIN_FUSION_SCORE.get(space, -1.0):
                     seen.add(asset_id)
                     # Fuse ranks, rather than comparing uncalibrated CLIP and text cosine scores.
+                    # Near-zero text matches (e.g. incidental OCR words) are kept as evidence
+                    # but do not earn rank, so they cannot outrank strong image matches.
                     entry["rank_score"] += 1 / (60 + len(seen))
         hits = sorted(ranked.values(), key=lambda hit: (-hit["rank_score"], hit["asset"]["id"]))
         for hit in hits:

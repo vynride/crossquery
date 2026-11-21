@@ -86,3 +86,35 @@ def test_background_worker_recovers_interrupted_job(media):
     media.start()
     media._executor.shutdown(wait=True)
     assert media.repository.get(asset["id"])["status"] == "ready"
+
+
+def test_weak_text_matches_do_not_outrank_strong_image_matches(media):
+    def is_red(path):
+        return Image.open(path).convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+
+    class Scored(FakeInference):
+        # The query matches the red photo in CLIP space. Only the blue photo has OCR text,
+        # and that text is barely related to the query, like incidental words in real photos.
+        def text(self, value, space="text"):
+            if space == "clip":
+                return [1.0, 0.0]
+            return [0.9987, 0.05] if value == "query" else [0.0, 1.0]
+
+        def image(self, path):
+            return [1.0, 0.0] if is_red(path) else [0.0, 1.0]
+
+        def ocr(self, path):
+            return "" if is_red(path) else "sign"
+
+    media.inference = Scored()
+    media.settings.multimodal_ocr = True
+    assets = []
+    for name, color in (("crash.png", "red"), ("other.png", "blue")):
+        buffer = BytesIO()
+        Image.new("RGB", (20, 20), color).save(buffer, format="PNG")
+        buffer.seek(0)
+        assets.append(media.ingest(name, buffer))
+    for asset in assets:
+        media.process(asset["id"])
+    hits = media.search(SearchRequest(query="query", modalities=["image"]))["hits"]
+    assert hits[0]["asset"]["name"] == "crash.png"
