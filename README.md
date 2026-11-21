@@ -145,6 +145,18 @@ The first four are linked to claim `CL-2024-00001`; the speech is a separate ref
 labeled demonstration fixtures, rather than actual claim evidence. Search for “blue car collision”
 or filter by that claim number once indexing is ready.
 
+For realistic evidence across more claims, then add openly licensed photos and a crash-test video
+from Wikimedia Commons, plus two synthetic claimant voicemails (macOS `say`):
+
+```bash
+PYTHONPATH=backend uv run --project backend --extra multimodal python dataset/seed_public_media.py
+```
+
+Files are matched to auto, home, health and travel claims in the seeded database and stored under
+the same connected prefix, so the next sync indexes them. Each object's source page, author and
+license are kept as object metadata and in `dataset/generated/public-media-attribution.json`.
+Try “hail damage on a roof”, “house destroyed by fire” or “pipe burst kitchen flooded”.
+
 ### Services and ports
 
 | Service | Local address |
